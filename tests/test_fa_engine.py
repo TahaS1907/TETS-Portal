@@ -186,3 +186,15 @@ def test_xo_dongu_sonu_exchange_issued(engine):
 def test_xo_sorgulanan_parca_exchange_issued(engine):
     r = engine.trace("6300-1", "J1")
     assert r.status == "XO_GITTI" and r.final["sn"] == "J1"
+
+
+def test_portaldaki_hareket_tipleri():
+    """ROT FA PN History > TRANSACTION_TYPE filtresindeki gercek yazimlar."""
+    beklenen = {
+        "A/C INSTALL": "AC INSTALL", "A/C REMOVE": "AC REMOVE",
+        "EXCHANGE/ISSUED": "EXCHANGE ISSUED",          # XO ile gitti, yerine gelen bekleniyor
+        "EX/RECEIVING": "STORE IN", "LO/RECEIVING": "STORE IN",
+        "ISSUED": "STORE OUT",
+    }
+    for raw, std in beklenen.items():
+        assert tx_type(raw) == std, raw
