@@ -189,11 +189,14 @@ class App(tk.Tk):
     def _env_tab(self, nb):
         tab = ttk.Frame(nb, padding=12)
         nb.add(tab, text="  Envanter Takip  ")
-        ttk.Label(tab, text="Teknik Envanter Takibi > Null Veri Duzenleme Raporu\n"
-                            "Durum = false secilir ve veri Excel olarak indirilir.").pack(anchor="w")
+        flt = ", ".join(f"{k} = {v}" for k, v in (self.cfg["qlik"]["envanter"].get("filtreler") or {}).items())
+        ttk.Label(tab, text="Teknik Envanter Takip Portali > Null Veri Duzenleme\n"
+                            f"Filtreler: {flt}\n"
+                            "Tarayicida ayri sekmede acilir; sag tik > Download as > Data > Export ile Excel indirilir."
+                  ).pack(anchor="w")
         self.env_null = tk.BooleanVar(value=True)
-        ttk.Radiobutton(tab, text="Sadece Notes bos olanlar", variable=self.env_null, value=True).pack(anchor="w", pady=(10, 0))
-        ttk.Radiobutton(tab, text="Tamami", variable=self.env_null, value=False).pack(anchor="w")
+        ttk.Radiobutton(tab, text="NOTES = NULL olanlar (onerilen)", variable=self.env_null, value=True).pack(anchor="w", pady=(10, 0))
+        ttk.Radiobutton(tab, text="NOTES filtresi olmadan", variable=self.env_null, value=False).pack(anchor="w")
         ttk.Button(tab, text="Raporu indir", style="Accent.TButton", command=self._run_env).pack(anchor="w", pady=10)
 
     def _settings_tab(self, nb):

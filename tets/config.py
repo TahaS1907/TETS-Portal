@@ -70,10 +70,17 @@ DEFAULTS: dict = {
         },
         "fa_listesi": {"ad": "FA listesi", "app_id": "", "sheet_id": "", "object_id": "", "alanlar": {"fa_no": "FA No"}},
         "envanter": {
-            "ad": "Teknik Envanter Takibi - Null Veri Duzenleme Raporu",
-            "app_id": "410f6aca-0d09-4832-9fda-af9287922832", "sheet_id": "", "object_id": "",
-            "durum_alani": "Durum", "durum_degeri": "false",
-            "notes_kolonu": "Notes",
+            "ad": "Teknik Envanter Takip Portali - Null Veri Duzenleme",
+            "app_id": "410f6aca-0d09-4832-9fda-af9287922832",
+            "sheet_id": "a2c74119-654c-4fc2-b3ae-aba7766e5b8a", "object_id": "",
+            # Qlik'te secilecek filtreler (alan: deger). NOTES icin "NULL" secilir; indirilen veride de
+            # ayni filtreler ayrica uygulanir.
+            "filtreler": {"FALSE_TRUE": "false", "NOTES": "NULL", "GL_COMPANY": "TKAO", "PID_CATEGORY": "ROT"},
+            "notes_kolonu": "NOTES",
+            # sag tik > Download as > Data > Export
+            "export": {"sag_tik_menu": ["Download as", "Download", "İndir", "Indir"],
+                       "veri_secenegi": ["Data", "Veri"],
+                       "onay_butonu": ["Export", "Dışa aktar", "Disa aktar", "Apply", "Uygula"]},
         },
     },
     "cikti_klasoru": "Raporlar",

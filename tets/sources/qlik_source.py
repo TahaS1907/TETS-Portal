@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+from contextlib import contextmanager
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -214,6 +215,24 @@ class QlikSession:
         self._wait(self._logged_in, "Qlik girisi yapilmadi")
         self.log("» Giris basarili.")
 
+    @contextmanager
+    def tab(self, name: str):
+        """Isi tarayicida ayri bir sekmede yapar (orn. envanter, FA sekmesine dokunmaz)."""
+        if not hasattr(self, "tabs"):
+            self.tabs = {}
+        p = self.tabs.get(name)
+        if p is None or p.is_closed():
+            p = self.context.new_page()
+            p.on("websocket", lambda w: self.ws_urls.append(w.url))
+            self.tabs[name] = p
+        old = self.page
+        self.page = p
+        try:
+            p.bring_to_front()
+            yield p
+        finally:
+            self.page = old
+
     def detect_table(self) -> str | None:
         """Acik sayfadaki en buyuk tablonun nesne kimligini bulur."""
         try:
@@ -293,7 +312,7 @@ class QlikSession:
         return False
 
     METHODS = {"sayfa": "sayfanin kendi Qlik baglantisi", "ekran": "filtre + ekrandan okuma (indirmeden)",
-               "menu": "sag tik > Download as > Apply", "motor": "motor (WebSocket) baglantisi"}
+               "menu": "sag tik > Download as ile indirme", "motor": "motor (WebSocket) baglantisi"}
     # FA takibinde indirme YOK: otomatik = sayfa baglantisi, olmazsa ekrandan (kaydirarak) okuma.
     CHOICES = {"otomatik": ["sayfa", "ekran"], "ekran": ["ekran"], "menu": ["menu"],
                "sayfa": ["sayfa"], "motor": ["motor"]}
@@ -364,45 +383,9 @@ class QlikSession:
         sel = {f: v for f, v in selections.items() if f and str(v).strip()}
         self.log(f"Qlik filtresi: {sel}")
         self._widen()
-        warmed = getattr(self, "_warmed", False)
-        cur = getattr(self, "sel_format", "koseli")
-        oid = app.get("object_id", "")
-        for fmt in [cur] + [f for f in ("koseli", "duz") if f != cur]:
-            page.goto(self.sheet_url(app, sel, fmt), wait_until="domcontentloaded")
-            oid = oid or self.detect_table() or ""
-            target = page.locator(f"[tid='{oid}'], [data-qid='{oid}']").first if oid else page.locator(TABLE_SEL).first
-            target.wait_for(state="visible", timeout=self.timeout)
-            state = self._wait_table(oid, None if warmed else int(self.cfg.get("ucak_secme_sn", 12)))
-            if state != "qerror":
-                if fmt != cur:
-                    self.sel_format = fmt
-                    self.log(f"» Qlik filtreleri '{'koseli parantezsiz' if fmt == 'duz' else 'koseli parantezli'}'"
-                             " yazimla uygulaniyor")
-                break
-            self.log(f"  Qlik filtreyi kabul etmedi (Invalid parameters) [{fmt} yazim]; diger yazim deneniyor")
-            self._close_qlik_error()
-        if state == "qerror":
-            raise QlikError("Qlik filtreyi kabul etmedi (Invalid parameters / Invalid Match index). "
-                            f"Filtre: {sel}")
-        if state == "limit" and not warmed:
-            # Kullanicinin elle yaptigi gibi: once listeden bir ucak sec (tablo acilsin), sonra ucagi
-            # kaldirip PN/SN filtresiyle tekrar ac.
-            self._warmed = True
-            ac = self._first_aircraft()
-            field = (app.get("alanlar") or {}).get("aircraft", "AC")
-            if ac:
-                self.log(f"» Tablo acilmadi; once ucak seciliyor ({ac}), sonra filtreler uygulanacak")
-                page.goto(self.sheet_url(app, {field: ac}), wait_until="domcontentloaded")
-                self._wait_table(oid)
-                page.goto(self.sheet_url(app, sel), wait_until="domcontentloaded")
-                state = self._wait_table(oid)
+        oid, state = self._open_filtered(app, sel, warm=True)
         if state == "nodata":
             return pd.DataFrame()
-        if state != "ok":
-            bar = self._selection_bar_text()
-            raise QlikError("Tablo ekranda acilmadi"
-                            + (" (Qlik: 'Maksimum kayit sayisi asildi' - filtre uygulanmamis)" if state == "limit" else "")
-                            + (f"; secim cubugu: {bar}" if bar else ""))
         res = self._read_screen(oid)
         self.log(f"  ekrandan {len(res['rows'])} satir, {len(res['headers'])} kolon okundu"
                  + (" (yazilardan tanindi)" if res.get("mode") == "goz" else "")
@@ -435,6 +418,52 @@ class QlikSession:
             page.locator(TABLE_SEL).first.wait_for(state="visible", timeout=30000)
         except Exception:
             pass
+
+    def _open_filtered(self, app: dict, sel: dict, warm: bool) -> tuple[str, str]:
+        """Sayfayi filtrelerle acar, tablo gelene kadar bekler.
+        Qlik filtreyi kabul etmezse diger yazimi dener; warm=True ise tablo acilmayinca once bir ucak secer.
+        Doner: (tablo nesne kimligi, 'ok' | 'nodata'). Acilmazsa QlikError."""
+        page = self.page
+        warmed = getattr(self, "_warmed", False) or not warm
+        cur = getattr(self, "sel_format", "koseli")
+        oid = app.get("object_id", "")
+        for fmt in [cur] + [f for f in ("koseli", "duz") if f != cur]:
+            page.goto(self.sheet_url(app, sel, fmt), wait_until="domcontentloaded")
+            oid = oid or self.detect_table() or ""
+            target = page.locator(f"[tid='{oid}'], [data-qid='{oid}']").first if oid else page.locator(TABLE_SEL).first
+            target.wait_for(state="visible", timeout=self.timeout)
+            state = self._wait_table(oid, None if warmed else int(self.cfg.get("ucak_secme_sn", 12)))
+            if state != "qerror":
+                if fmt != cur:
+                    self.sel_format = fmt
+                    self.log(f"» Qlik filtreleri '{'koseli parantezsiz' if fmt == 'duz' else 'koseli parantezli'}'"
+                             " yazimla uygulaniyor")
+                break
+            self.log(f"  Qlik filtreyi kabul etmedi (Invalid parameters) [{fmt} yazim]; diger yazim deneniyor")
+            self._close_qlik_error()
+        if state == "qerror":
+            raise QlikError("Qlik filtreyi kabul etmedi (Invalid parameters / Invalid Match index). "
+                            f"Filtre: {sel}")
+        if state == "limit" and not warmed:
+            # Kullanicinin elle yaptigi gibi: once listeden bir ucak sec (tablo acilsin), sonra ucagi
+            # kaldirip PN/SN filtresiyle tekrar ac.
+            self._warmed = True
+            ac = self._first_aircraft()
+            field = (app.get("alanlar") or {}).get("aircraft", "AC")
+            if ac:
+                self.log(f"» Tablo acilmadi; once ucak seciliyor ({ac}), sonra filtreler uygulanacak")
+                page.goto(self.sheet_url(app, {field: ac}), wait_until="domcontentloaded")
+                self._wait_table(oid)
+                page.goto(self.sheet_url(app, sel), wait_until="domcontentloaded")
+                state = self._wait_table(oid)
+        if state == "nodata":
+            return oid, state
+        if state != "ok":
+            bar = self._selection_bar_text()
+            raise QlikError("Tablo ekranda acilmadi"
+                            + (" (Qlik: 'Maksimum kayit sayisi asildi' - filtre uygulanmamis)" if state == "limit" else "")
+                            + (f"; secim cubugu: {bar}" if bar else ""))
+        return oid, state
 
     def _read_screen(self, oid: str) -> dict:
         """Gorunen tabloyu okur; saga ve asagi kaydirarak tum hucreleri toplar.
@@ -675,17 +704,14 @@ class QlikSession:
         return pd.DataFrame(res["rows"], columns=_unique(res["headers"]), dtype=object)
 
     def export_menu(self, app: dict, selections: dict) -> pd.DataFrame:
-        page, ex = self.page, self.cfg["export"]
-        url = self.sheet_url(app, selections)
-        self.log(f"Qlik sorgusu: {selections}")
-        page.goto(url, wait_until="domcontentloaded")
-        oid = app.get("object_id", "")
-        oid = oid or self.detect_table() or ""
-        target = page.locator(f"[tid='{oid}'], [data-qid='{oid}']").first if oid else page.locator(TABLE_SEL).first
-        target.wait_for(state="visible", timeout=self.timeout)
-        page.wait_for_timeout(1500)  # secimlerin uygulanmasi icin
-        if page.get_by_text(re.compile(r"(No data|Veri yok|Gösterilecek veri yok)", re.I)).count():
+        page = self.page
+        ex = {**self.cfg["export"], **(app.get("export") or {})}  # uygulamaya ozel menu adlari
+        sel = {f: v for f, v in selections.items() if f and str(v).strip()}
+        self.log(f"Qlik filtresi: {sel}")
+        oid, state = self._open_filtered(app, sel, warm=bool(app.get("ucak_isinma", False)))
+        if state == "nodata":
             return pd.DataFrame()
+        target = page.locator(f"[tid='{oid}'], [data-qid='{oid}']").first if oid else page.locator(TABLE_SEL).first
         downloads = []
         def handler(d):
             downloads.append(d)

@@ -61,11 +61,15 @@ qlik:
     alanlar:
       fa_no: "FA No"
 
-  # Teknik Envanter Takibi > Null Veri Duzenleme Raporu
+  # Teknik Envanter Takip Portali > Null Veri Duzenleme (tarayicida ayri sekmede calisir)
+  # Filtreler secilir, tabloya sag tik > Download as > Data > Export ile Excel indirilir.
   envanter:
     app_id: "410f6aca-0d09-4832-9fda-af9287922832"
-    sheet_id: ""
+    sheet_id: "a2c74119-654c-4fc2-b3ae-aba7766e5b8a"
     object_id: ""
-    durum_alani: "Durum"   # true/false secilen alan
-    durum_degeri: "false"
-    notes_kolonu: "Notes"
+    filtreler:
+      FALSE_TRUE: "false"
+      NOTES: "NULL"
+      GL_COMPANY: "TKAO"
+      PID_CATEGORY: "ROT"
+    notes_kolonu: "NOTES"

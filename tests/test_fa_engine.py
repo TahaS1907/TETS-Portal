@@ -198,3 +198,11 @@ def test_portaldaki_hareket_tipleri():
     }
     for raw, std in beklenen.items():
         assert tx_type(raw) == std, raw
+
+
+def test_envanter_filtreleri_indirilen_veride():
+    from tets.envanter import apply_filters
+    df = pd.DataFrame({"FALSE_TRUE": ["false", "FALSE", "true"], "NOTES": ["NULL", "-", "NULL"],
+                       "GL_COMPANY": ["TKAO", "TKAO", "TKAO"], "PID_CATEGORY": ["ROT", "ROT", "ROT"]})
+    out = apply_filters(df, {"FALSE_TRUE": "false", "NOTES": "NULL", "GL_COMPANY": "TKAO", "PID_CATEGORY": "ROT"})
+    assert len(out) == 2
