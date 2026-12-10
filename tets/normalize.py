@@ -40,6 +40,7 @@ PNSN_CHG = "PN SN CHG"
 STORE_IN = "STORE IN"
 STORE_OUT = "STORE OUT"
 SHIPPED = "SHIPPED"
+EXCHANGE = "EXCHANGE ISSUED"  # parca XO (exchange order) ile gonderildi, yerine gelen bekleniyor
 SCRAP = "SCRAP"
 OTHER = "OTHER"
 
@@ -56,6 +57,8 @@ def tx_type(raw) -> str:
     s = re.sub(r"\bA C\b", "AC", s)
     if not s:
         return OTHER
+    if _has(s, r"\bEXCH", r"\bXO\b"):           # EXCHANGE ISSUED / XO
+        return EXCHANGE
     if _has(s, r"\b(PN|P N|PART ?NO|SN|S N|SERIAL)\b.*(CHG|CHANGE|DEGIS)", r"(CHG|CHANGE|DEGIS).*\b(PN|SN|SERIAL)\b"):
         return PNSN_CHG
     removal = _has(s, r"UNINST", r"REMOV", r"\bREM\b", r"SOKUM", r"SOKUL", r"\bSOK\b", r"\bOFF\b")

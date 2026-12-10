@@ -24,7 +24,7 @@ from datetime import datetime
 import pandas as pd
 
 from ..config import load_config
-from ..normalize import (AC_INSTALL, AC_REMOVE, INSTALLS, NHA_INSTALL, NHA_REMOVE, PNSN_CHG, REMOVES,
+from ..normalize import (AC_INSTALL, AC_REMOVE, EXCHANGE, INSTALLS, NHA_INSTALL, NHA_REMOVE, PNSN_CHG, REMOVES,
                          SCRAP, SHIPPED, STORE_IN, STORE_OUT, key, pn_base, pn_prefix_ratio,
                          position_compare, text_similarity)
 from ..sources.base import DataSource
@@ -35,6 +35,7 @@ STATUS_TEXT = {
     "PNSN_CHG": "PN/SN değişimi - FA'e yeni PN/SN gelmeli",
     "DEPODA": "Döngünün sonundaki parça depoda - FA kapatılabilir",
     "FA_DOGRU": "FA doğru parçada",
+    "XO_GITTI": "XO ile gitmiş, yerine gelen bekleniyor",
     "BULUNAMADI": "Parçaya ait hareket bulunamadı",
     "LIMIT": "Döngü limiti aşıldı - manuel kontrol gerekli",
     "HATA": "Hata",
@@ -366,6 +367,8 @@ class FAEngine:
                 state, last = "SEVK", e
             elif t == SCRAP:
                 state, last = "HURDA", e
+            elif t == EXCHANGE:
+                state, last = "XO", e
             elif t in REMOVES:
                 state, last = "ACIKTA", e
         return state, last
@@ -420,7 +423,12 @@ class FAEngine:
             res.final = base
             res.last_move = ev(moves.iloc[-1]) if not moves.empty else None
             res.end_state, res.end_event = state, last
-            if changes:
+            if state == "XO":
+                # son hareket EXCHANGE ISSUED: parca XO ile gitmis, yerine gelecek parca bekleniyor
+                res.status = "XO_GITTI"
+                res.final = {**base, "pn": current["pn"], "sn": current["sn"], "grb": current["grb"]}
+                res.message = "Son hareket EXCHANGE ISSUED: parca XO ile gitmis, yerine gelen bekleniyor."
+            elif changes:
                 # Parca PN/SN degisimi gecirmis ve takili degil: FA'deki PN/SN yenisiyle degismeli
                 res.status = "PNSN_CHG"
                 res.final = {**base, "pn": current["pn"], "sn": current["sn"], "grb": current["grb"]}
@@ -515,7 +523,11 @@ class FAEngine:
             res.final = final
             step.end_state, step.end_event = state, nxt
             res.confidence = min(scores)
-            if state == "DEPODA":
+            if state == "XO":
+                res.status = "XO_GITTI"
+                res.message = (f"Dongu {n} adimda bitti. Son sokulen {part_label(final)} EXCHANGE ISSUED ile "
+                               "XO'ya gitmis, yerine gelen bekleniyor.")
+            elif state == "DEPODA":
                 res.status = "DEPODA"
                 res.message = (f"Dongu {n} adimda bitti. Son sokulen {part_label(final)} depoya girmis, "
                                "FA gerekmeyebilir.")
@@ -539,6 +551,7 @@ _STATE_TR = {
     "DEPODAN_CIKTI": "depodan çıkış yapılmış ama hiçbir yere takılmamış",
     "SEVK": "tamire / sevke gönderilmiş",
     "HURDA": "hurdaya ayrılmış",
+    "XO": "EXCHANGE ISSUED ile XO'ya gönderilmiş",
 }
 
 
@@ -573,6 +586,7 @@ def headline(r: "FAResult") -> str:
         "PNSN_CHG": f"PN/SN değişimi geçirilmiş. FA'deki PN/SN, {_p(f)} olarak değiştirilmeli.",
         "DEPODA": f"{_p(f)} depoda. FA kapatılabilir, atanacak parça yok.",
         "FA_DOGRU": "FA doğru parçada, değişiklik gerekmez.",
+        "XO_GITTI": f"{_p(f)} XO ile gitmiş (EXCHANGE ISSUED), yerine gelen bekleniyor.",
         "BULUNAMADI": "Bu parçaya ait hareket bulunamadı.",
         "LIMIT": "Döngü çok uzun sürdü, manuel kontrol gerekli.",
     }.get(r.status, "Veri alınamadı (bu bir FA sonucu değildir).")
@@ -585,7 +599,7 @@ def explain(r: "FAResult") -> str:
                                  f"GRB {q['grb']}" if q.get("grb") else "") if x) or "-"
     bar = "═" * 72
     L = [bar, f"FA {q.get('fa_no') or '-'}   |   Sorgulanan: {who}", bar, "", f"SONUÇ: {headline(r)}"]
-    if f and r.status in ("FA_ATA", "PNSN_CHG", "DEPODA"):
+    if f and r.status in ("FA_ATA", "PNSN_CHG", "DEPODA", "XO_GITTI"):
         extra = " / ".join(x for x in (f"GRB {f['grb']}" if f.get("grb") else "", f.get("description", "")) if x)
         if extra:
             L.append(f"       {extra}")
@@ -635,7 +649,10 @@ def explain(r: "FAResult") -> str:
             verb = "takılmış" if lm["tx_type"] in INSTALLS else "sökülmüş"
             add(f"Parçanın son takma/sökme hareketi: {_d(lm['date'])} tarihinde {_place(lm, verb == 'takılmış')} {verb}.")
         state = _STATE_TR.get(r.end_state, r.end_state.lower())
-        if r.status == "DEPODA":
+        if r.status == "XO_GITTI":
+            add(f"Sonrasında parça {state}" + (f" ({_d(r.end_event['date'])})." if r.end_event else "."),
+                "→ Parça XO ile gitmiş; yerine gelen parça bekleniyor.")
+        elif r.status == "DEPODA":
             add(f"Sonrasında parça {state}" + (f" ({_d(r.end_event['date'])})." if r.end_event else "."),
                 "→ Parça depoda olduğu için FA'de olmamalı; FA kapatılabilir.")
         else:
@@ -672,7 +689,10 @@ def explain(r: "FAResult") -> str:
         else:
             state = _STATE_TR.get(s.end_state, s.end_state.lower())
             last = f" ({_d(s.end_event['date'])})" if s.end_event and s.end_state != "ACIKTA" else ""
-            if r.status == "DEPODA":
+            if r.status == "XO_GITTI":
+                add(f"{_p(r.final)} sökümden sonra {state}{last}.",
+                    "→ Döngü burada bitti. Parça XO ile gitmiş; yerine gelen parça bekleniyor.")
+            elif r.status == "DEPODA":
                 add(f"{_p(r.final)} sökümden sonra {state}{last}.",
                     "→ Döngü burada bitti. Son parça depoda olduğu için FA'e gerek yok, kapatılabilir.")
             else:

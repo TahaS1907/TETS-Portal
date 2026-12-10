@@ -12,7 +12,7 @@ from .engine import SCENARIO_TEXT, FAResult, part_label, where
 
 STATUS_COLOR = {
     "FA_ATA": "C6EFCE", "FA_SIL": "FFC7CE", "PNSN_CHG": "FFEB9C", "DEPODA": "DDEBF7",
-    "FA_DOGRU": "E2EFDA", "BULUNAMADI": "D9D9D9", "LIMIT": "F8CBAD", "HATA": "F8CBAD",
+    "FA_DOGRU": "E2EFDA", "XO_GITTI": "FCE4D6", "BULUNAMADI": "D9D9D9", "LIMIT": "F8CBAD", "HATA": "F8CBAD",
 }
 
 

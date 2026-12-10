@@ -79,6 +79,13 @@ def rows():
         R("10.08.2022", "STORE RECEIPT", "7B27E-X", "Q9", "G950", "ENGINE", "ENG", loc="IST"),
         R("14.12.2025", "AC REMOVE", "7B27E-X", "Q9", "G950", "ENGINE", "ENG", "TC-JZO", "L00", wo="W14"),
         R("05.11.2026", "STORE RECEIPT", "7B27E-X", "Q9", "G950", "ENGINE", "ENG", loc="IST"),
+        # ---------------- XO: dongunun sonundaki sokulen parca EXCHANGE ISSUED ile gitmis
+        R("02.02.2026", "AC REMOVE", "6200-1", "H2", "G970", "GENERATOR", "GEN", "TC-JFV", "ENG 1 GEN", wo="W20"),
+        R("02.02.2026", "AC INSTALL", "6200-1", "H1", "G971", "GENERATOR", "GEN", "TC-JFV", "ENG 1 GEN", wo="W20"),
+        R("10.02.2026", "EXCHANGE ISSUED", "6200-1", "H2", "G970", "GENERATOR", "GEN", loc="IST"),
+        # ---------------- XO: sorgulanan parcanin kendisi sokulup EXCHANGE ISSUED ile gitmis
+        R("05.03.2026", "AC REMOVE", "6300-1", "J1", "G980", "PUMP FUEL", "", "TC-JFV", "LH", wo="W21"),
+        R("12.03.2026", "EXCHANGE ISSUED", "6300-1", "J1", "G980", "PUMP FUEL", "", loc="IST"),
         # ---------------- FA dogru: parca sokulmus, bir daha takilmamis
         R("11.11.2025", "AC REMOVE", "8800", "K1", "", "COMPUTER FMC", "", "TC-JAA", "E/E BAY", wo="W11"),
     ]
@@ -101,6 +108,8 @@ FA_LIST = [
     ("FA-1010", "7001", "Z1", "G800"),
     ("FA-1011", "8800", "K1", ""),
     ("FA-1012", "5500-1", "P1", ""),
+    ("FA-1013", "6200-1", "H1", ""),
+    ("FA-1014", "6300-1", "J1", ""),
 ]
 
 

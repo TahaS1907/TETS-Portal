@@ -103,7 +103,7 @@ def test_toplu(files):
     src = open_source(cfg, "excel", [files[0]])
     cfg = {**cfg, "cikti_klasoru": str(files[0].parent)}
     results, path = run_batch(src, cfg, files[1])
-    assert len(results) == 12 and path.exists()
+    assert len(results) == 14 and path.exists()
     assert all(r.status != "HATA" for r in results)
 
 
@@ -175,3 +175,14 @@ def test_s6_degisim_sonrasi_depoda_fa_pnsn_degismeli(engine):
     r = engine.trace("7B26E-X", "Q9")
     assert r.status == "PNSN_CHG" and r.final["pn"] == "7B27E-X"
     assert "değiştirilmeli" in r.text() and "depoya girmiş" in r.text()
+
+
+def test_xo_dongu_sonu_exchange_issued(engine):
+    r = engine.trace("6200-1", "H1")
+    assert r.status == "XO_GITTI" and r.final["sn"] == "H2"
+    assert "XO ile gitmiş" in r.text() and "yerine gelen" in r.text()
+
+
+def test_xo_sorgulanan_parca_exchange_issued(engine):
+    r = engine.trace("6300-1", "J1")
+    assert r.status == "XO_GITTI" and r.final["sn"] == "J1"
