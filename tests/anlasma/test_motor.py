@@ -137,3 +137,46 @@ def test_metinsiz_belge_ocr_gelince_yeniden_okunur(motor, monkeypatch):
     st = motor.index_folder(motor._folder)
     metinsiz = len(motor.textless_documents()) if not ocr_available("tur") else 0
     assert st["guncellenen"] >= metinsiz and st["degismeyen"] == 5 - st["guncellenen"]
+
+
+def _ornek_docx(path):
+    import docx
+    from docx.enum.text import WD_BREAK
+    d = docx.Document()
+    d.add_paragraph("HAT BAKIM ANLAŞMASI")
+    d.add_paragraph("MADDE 1 - TARAFLAR")
+    d.add_paragraph("İşbu anlaşma Gökyüzü Havacılık A.Ş. ile Teknik Servis Ltd. Şti. arasında yapılmıştır.")
+    d.add_paragraph("MADDE 2 - KAPSAM")
+    d.add_paragraph("Hat bakım hizmeti ve yedek parça 325-035-002-0 bu anlaşma kapsamındadır.")
+    d.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+    d.add_paragraph("MADDE 3 - FESİH")
+    d.add_paragraph("Taraflar 60 gün önceden bildirimle anlaşmayı feshedebilir.")
+    t = d.add_table(rows=2, cols=2)
+    t.cell(0, 0).text, t.cell(0, 1).text = "Hizmet", "Ücret"
+    t.cell(1, 0).text, t.cell(1, 1).text = "A-check", "12.500 USD"
+    d.save(path)
+
+
+def test_word_docx(tmp_path):
+    from anlasma_arama.extract import _docx_pages
+    folder = tmp_path / "word"
+    folder.mkdir()
+    _ornek_docx(folder / "Hat_Bakim.docx")
+    (folder / "~$Hat_Bakim.docx").write_bytes(b"gecici")      # Word'un gecici dosyasi atlanmali
+    pages = _docx_pages(str(folder / "Hat_Bakim.docx"))
+    assert len(pages) == 2 and "A-check | 12.500 USD" in pages[1]
+    m = AnlasmaArama(tmp_path / "w.db")
+    st = m.index_folder(folder)
+    assert st["eklenen"] == 1 and not st["hatali"]
+    r = m.search("fesih")
+    assert r and r[0]["title"] == "HAT BAKIM ANLAŞMASI" and r[0]["hits"][0]["page_start"] == 2
+    assert m.search("325-035-002-0")[0]["hits"][0]["heading"].startswith("MADDE 2")
+    assert m.search("a-check")
+
+
+def test_eski_doc_word_yoksa_anlasilir_hata(tmp_path):
+    folder = tmp_path / "doc"
+    folder.mkdir()
+    (folder / "Eski.doc").write_bytes(b"\xd0\xcf\x11\xe0 sahte")
+    st = AnlasmaArama(tmp_path / "d.db").index_folder(folder)
+    assert st["hatali"] and ".doc" in st["hatali"][0]["hata"]

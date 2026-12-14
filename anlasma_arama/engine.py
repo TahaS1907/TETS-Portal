@@ -26,7 +26,7 @@ from typing import Callable, Iterable
 
 from . import normalize as nz
 from .categorize import OTHER, categorize, extract_meta, load_categories
-from .extract import extract_pages, ocr_ready
+from .extract import SUPPORTED, extract_pages, ocr_ready
 from .sections import guess_title, split_sections
 
 log = logging.getLogger(__name__)
@@ -120,7 +120,9 @@ class AnlasmaArama:
         değişenleri günceller, silinenleri (remove_missing) indeksten çıkarır."""
         folder = Path(folder)
         pattern = "**/*" if recursive else "*"
-        files = sorted(str(p.resolve()) for p in folder.glob(pattern) if p.is_file() and p.suffix.lower() == ".pdf")
+        # PDF + Word (.docx, .doc). Word'un acikken olusturdugu gecici "~$..." dosyalari atlanir.
+        files = sorted(str(p.resolve()) for p in folder.glob(pattern)
+                       if p.is_file() and p.suffix.lower() in SUPPORTED and not p.name.startswith("~$"))
         stats = {"eklenen": 0, "guncellenen": 0, "degismeyen": 0, "silinen": 0, "hatali": []}
 
         for i, path in enumerate(files, 1):

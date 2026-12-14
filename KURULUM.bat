@@ -42,12 +42,12 @@ exit /b 1
 
 :ok
 echo.
-echo Taranmis PDF'ler icin Windows OCR paketleri kuruluyor (istege bagli)...
+echo Istege bagli ekler kuruluyor (taranmis PDF icin OCR, eski .doc icin Word)...
 set EXTRA=
 if exist .venv\sertifikalar.pem set EXTRA=--cert .venv\sertifikalar.pem
-"%PY%" -m pip install %EXTRA% -r requirements-ocr.txt >nul 2>nul
-if errorlevel 1 "%PY%" -m pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org -r requirements-ocr.txt >nul 2>nul
-if errorlevel 1 (echo   OCR paketleri kurulamadi; taranmis PDF'lerde arama yapilamaz. Diger her sey calisir.) else (echo   OCR paketleri hazir.)
+"%PY%" -m pip install %EXTRA% -r requirements-ek.txt >nul 2>nul
+if errorlevel 1 "%PY%" -m pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org -r requirements-ek.txt >nul 2>nul
+if errorlevel 1 (echo   Ek paketler kurulamadi; taranmis PDF ve eski .doc okunamaz. Diger her sey calisir.) else (echo   Ek paketler hazir.)
 echo [3/3] Tarayici kontrolu: config.yaml varsayilani Microsoft Edge (ek indirme gerekmez).
 echo Edge yoksa su komutla Chromium indirilebilir: %PY% -m playwright install chromium
 if not exist config.yaml copy config.ornek.yaml config.yaml >nul

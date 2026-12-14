@@ -6,7 +6,7 @@ internet bağlantısı gerekmez.
 
 ## Ne yapar
 
-- **Okuma:** Metni seçilebilen PDF'ler doğrudan okunur. Taranmış PDF'ler (OCR kuruluysa) Tesseract ile okunur.
+- **Okuma:** Metni seçilebilen PDF'ler ve Word (.docx) dosyaları doğrudan okunur (eski .doc için bilgisayarda Word gerekir). Taranmış PDF'ler (OCR kuruluysa) Tesseract ile okunur.
 - **Temizlik:** Her sayfada tekrar eden antet/altbilgiler ve sayfa numaraları atılır.
 - **Maddelere bölme:** `MADDE 5 - FESİH`, `5. FESİH`, `Article 5` ve büyük harfli başlıklar tanınır. Her maddenin sayfa numarası tutulur.
 - **Kategori:** `kategoriler.json` içindeki anahtar kelimelerle puanlanır. Ekrandan elle değiştirilebilir, elle verilen kategori korunur.

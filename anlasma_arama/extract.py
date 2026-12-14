@@ -145,6 +145,77 @@ def ocr_available(lang: str = "tur") -> bool:
         return False
 
 
+# ---------------------------------------------------------------- Word
+SUPPORTED = (".pdf", ".docx", ".doc")
+
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+def _docx_pages(path: str) -> list[str]:
+    """Word (.docx) metnini sayfa sayfa dondurur. Sayfa sonlari, Word'un dosyaya kaydettigi
+    'sayfa sonu' isaretlerinden (elle sayfa sonu + son hesaplanan sayfa sonu) yaklasik bulunur.
+    Tablolar satir satir ' | ' ile birlestirilir."""
+    import docx  # python-docx
+
+    doc = docx.Document(path)
+    pages: list[list[str]] = [[]]
+
+    def breaks(el) -> int:
+        n = 0
+        for br in el.iter(_W + "br"):
+            if br.get(_W + "type") == "page":
+                n += 1
+        n += sum(1 for _ in el.iter(_W + "lastRenderedPageBreak"))
+        return n
+
+    def par_text(p_el) -> str:
+        return "".join(t.text or "" for t in p_el.iter(_W + "t"))
+
+    for el in doc.element.body.iterchildren():
+        tag = el.tag
+        if tag == _W + "p":
+            for _ in range(breaks(el)):
+                pages.append([])
+            txt = par_text(el).strip()
+            if txt:
+                pages[-1].append(txt)
+        elif tag == _W + "tbl":
+            for _ in range(breaks(el)):
+                pages.append([])
+            for tr in el.iter(_W + "tr"):
+                cells = [" ".join(par_text(p) for p in tc.iter(_W + "p")).strip() for tc in tr.iter(_W + "tc")]
+                line = " | ".join(c for c in cells if c)
+                if line:
+                    pages[-1].append(line)
+    out = ["\n".join(p) for p in pages]
+    while len(out) > 1 and not out[-1].strip():   # sondaki bos sayfa
+        out.pop()
+    return out
+
+
+def _doc_pages(path: str) -> list[str]:
+    """Eski Word (.doc): bilgisayardaki Microsoft Word ile okunur (pywin32 gerekir)."""
+    try:
+        import pythoncom
+        import win32com.client
+    except ImportError as e:
+        raise ValueError("Eski .doc bicimi icin Microsoft Word + pywin32 gerekli (ya da dosyayi .docx kaydedin)") from e
+    pythoncom.CoInitialize()
+    word = win32com.client.DispatchEx("Word.Application")
+    word.Visible = False
+    try:
+        d = word.Documents.Open(path, ReadOnly=True, AddToRecentFiles=False, ConfirmConversions=False)
+        try:
+            text = d.Content.Text
+        finally:
+            d.Close(False)
+    finally:
+        word.Quit()
+        pythoncom.CoUninitialize()
+    # Word metninde \r paragraf, \x0c elle sayfa sonudur
+    return [p.replace("\r", "\n").replace("\x07", " ") for p in text.split("\x0c")]
+
+
 def extract_pages(path: str, ocr: str = "auto", ocr_lang: str = "tur") -> tuple[list[str], int]:
     """PDF'in her sayfasının metnini döndürür.
 
@@ -153,6 +224,11 @@ def extract_pages(path: str, ocr: str = "auto", ocr_lang: str = "tur") -> tuple[
          "always"-> her sayfayı OCR ile oku
     Dönüş: (sayfa_metinleri, ocr_uygulanan_sayfa_sayısı)
     """
+    ext = path.lower().rsplit(".", 1)[-1]
+    if ext == "docx":
+        return clean_pages(_docx_pages(path)), 0
+    if ext == "doc":
+        return clean_pages(_doc_pages(path)), 0
     try:
         pages = _pypdf_pages(path)
     except Exception as e:  # noqa: BLE001

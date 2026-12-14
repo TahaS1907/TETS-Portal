@@ -107,7 +107,7 @@ class AnlasmaTab(ttk.Frame):
         self.text.pack(fill="both", expand=True)
         btns = ttk.Frame(right)
         btns.pack(fill="x", pady=4)
-        ttk.Button(btns, text="PDF'i aç (ilgili sayfa)", command=self._open_pdf).pack(side="left")
+        ttk.Button(btns, text="Dosyayı aç (PDF: ilgili sayfa)", command=self._open_pdf).pack(side="left")
         ttk.Label(btns, text="  Kategori:").pack(side="left")
         self.doc_cat = ttk.Combobox(btns, state="readonly", width=24)
         self.doc_cat.pack(side="left")
@@ -136,7 +136,7 @@ class AnlasmaTab(ttk.Frame):
         self.doc_cat.configure(values=self.motor.all_categories())
 
     def _pick_folder(self):
-        d = filedialog.askdirectory(title="Anlaşma PDF'lerinin bulunduğu klasör")
+        d = filedialog.askdirectory(title="Anlaşmaların (PDF / Word) bulunduğu klasör")
         if d:
             self.cfg["klasor"] = d
             self.folder.set(d)
@@ -298,10 +298,16 @@ class AnlasmaTab(ttk.Frame):
             return
         doc = self.motor.document(it["doc_id"])
         if not doc or not Path(doc["path"]).exists():
-            messagebox.showwarning("PDF", "Dosya bulunamadı (taşınmış ya da silinmiş olabilir). Klasörü yeniden tarayın.")
+            messagebox.showwarning("Dosya", "Dosya bulunamadı (taşınmış ya da silinmiş olabilir). Klasörü yeniden tarayın.")
             return
-        # Tarayici PDF goruntuleyicisi #page ile ilgili sayfadan acar
-        webbrowser.open(Path(doc["path"]).as_uri() + f"#page={it['page'] or 1}")
+        p = Path(doc["path"])
+        if p.suffix.lower() == ".pdf":
+            # Tarayici PDF goruntuleyicisi #page ile ilgili sayfadan acar
+            webbrowser.open(p.as_uri() + f"#page={it['page'] or 1}")
+        elif hasattr(os, "startfile"):
+            os.startfile(str(p))  # Word dosyasi Word ile acilir (sayfaya atlanamaz)
+        else:
+            webbrowser.open(p.as_uri())
 
     def _save_category(self):
         it = self._selected()
