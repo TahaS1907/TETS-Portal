@@ -26,7 +26,7 @@ from typing import Callable, Iterable
 
 from . import normalize as nz
 from .categorize import OTHER, categorize, extract_meta, load_categories
-from .extract import extract_pages
+from .extract import extract_pages, ocr_ready
 from .sections import guess_title, split_sections
 
 log = logging.getLogger(__name__)
@@ -151,11 +151,17 @@ class AnlasmaArama:
         with self._conn() as c:
             row = c.execute("SELECT id, sha256, category_manual, mtime, size FROM documents WHERE path = ?",
                             (path,)).fetchone()
-            # Hizli kontrol: boyut ve degisiklik zamani ayniysa dosyayi hic okuma (ag klasorunde onemli)
-            if row and row["size"] == st.st_size and row["mtime"] == st.st_mtime:
+            # Hizli kontrol: boyut ve degisiklik zamani ayniysa dosyayi hic okuma (ag klasorunde onemli).
+            # Istisna: daha once metni okunamamis (taranmis) belge, OCR artik varsa yeniden okunur.
+            unchanged = bool(row and row["size"] == st.st_size and row["mtime"] == st.st_mtime)
+            if unchanged and not (ocr != "never" and self._textless(c, row["id"]) and ocr_ready()):
                 return "degismeyen"
+            if unchanged:
+                c.execute("UPDATE documents SET sha256 = '' WHERE id = ?", (row["id"],))  # yeniden okut
         sha = self._sha256(path)
         with self._conn() as c:
+            row = c.execute("SELECT id, sha256, category_manual, mtime, size FROM documents WHERE path = ?",
+                            (path,)).fetchone()
             if row and row["sha256"] == sha:
                 c.execute("UPDATE documents SET mtime = ?, size = ? WHERE id = ?", (st.st_mtime, st.st_size, row["id"]))
                 return "degismeyen"
@@ -202,6 +208,12 @@ class AnlasmaArama:
                     (sc.lastrowid, ftitle, nz.fold(s.heading), nz.fold(s.text)),
                 )
         return "guncellenen" if row else "eklenen"
+
+    @staticmethod
+    def _textless(c: sqlite3.Connection, doc_id: int) -> bool:
+        r = c.execute("""SELECT d.n_pages, COALESCE(SUM(LENGTH(s.text)), 0) AS n FROM documents d
+                         LEFT JOIN sections s ON s.doc_id = d.id WHERE d.id = ?""", (doc_id,)).fetchone()
+        return bool(r) and r["n"] / max(1, r["n_pages"] or 1) < 50
 
     @staticmethod
     def _delete_doc(c: sqlite3.Connection, doc_id: int) -> None:
@@ -372,6 +384,21 @@ class AnlasmaArama:
         d["category_scores"] = json.loads(d["category_scores"] or "{}")
         d["category"] = d["category_manual"] or d["category_auto"] or OTHER
         return d
+
+    def text_stats(self, doc_id: int) -> dict:
+        """Belgeden okunan metin: karakter, madde sayisi, sayfa basina karakter, ornek metin."""
+        with self._conn() as c:
+            d = c.execute("SELECT n_pages, ocr_pages FROM documents WHERE id = ?", (doc_id,)).fetchone()
+            rows = c.execute("SELECT text FROM sections WHERE doc_id = ? ORDER BY ord", (doc_id,)).fetchall()
+        text = "\n".join(r["text"] for r in rows)
+        n_pages = (d["n_pages"] if d else 0) or 1
+        return {"karakter": len(text), "madde": len(rows), "sayfa": n_pages,
+                "sayfa_basina": len(text) / n_pages, "ocr_sayfa": d["ocr_pages"] if d else 0,
+                "ornek": text[:600], "metinsiz": len(text) / n_pages < 50}
+
+    def textless_documents(self) -> list[dict]:
+        """Metni (neredeyse) hic okunamayan belgeler: buyuk ihtimalle taranmis PDF, OCR gerekir."""
+        return [d for d in self.documents() if self.text_stats(d["id"])["metinsiz"]]
 
     def documents(self, category: str | None = None) -> list[dict]:
         sql = """SELECT id, title, file_name, path, n_pages, ocr_pages, indexed_at, meta,

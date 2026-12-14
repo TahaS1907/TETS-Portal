@@ -114,3 +114,26 @@ def test_sekmenin_kullandigi_cagrilar(motor):
     doc = motor.document(res[0]["doc_id"])
     assert doc["sections"] and doc["category"] in motor.all_categories()
     assert sum(n for _, n in motor.category_counts()) == 5
+
+
+def test_metin_istatistigi_ve_taranmis_tespiti(motor):
+    from anlasma_arama.extract import ocr_available as _ocr
+    docs = {d["title"]: d["id"] for d in motor.documents()}
+    st = motor.text_stats(docs["KİRA SÖZLEŞMESİ"])
+    assert st["karakter"] > 200 and not st["metinsiz"] and "kira" in st["ornek"].lower()
+    bos = {d["file_name"] for d in motor.textless_documents()}
+    assert ("Bakim_Sozlesmesi_Taranmis.pdf" in bos) == (not _ocr("tur"))
+
+
+def test_metin_kalitesi():
+    from anlasma_arama.extract import text_quality
+    assert text_quality(["İşbu sözleşme taraflar arasında ve bu madde ile " * 5]) > 0.15
+    assert text_quality(["ùLUNHW ùD\\ÕN ÕQ ùHN ÕO ù\\D " * 10]) < 0.15
+
+
+def test_metinsiz_belge_ocr_gelince_yeniden_okunur(motor, monkeypatch):
+    import anlasma_arama.engine as eng
+    monkeypatch.setattr(eng, "ocr_ready", lambda: True)
+    st = motor.index_folder(motor._folder)
+    metinsiz = len(motor.textless_documents()) if not ocr_available("tur") else 0
+    assert st["guncellenen"] >= metinsiz and st["degismeyen"] == 5 - st["guncellenen"]

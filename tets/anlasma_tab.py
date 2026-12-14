@@ -102,6 +102,7 @@ class AnlasmaTab(ttk.Frame):
         self.text.tag_config("h", font=("Segoe UI", 11, "bold"))
         self.text.tag_config("meta", foreground="#555")
         self.text.tag_config("mark", background="#ffe58a")
+        self.text.tag_config("warn", foreground="#C8102E", font=("Segoe UI", 10, "bold"))
         self.text.configure(state="disabled")
         self.text.pack(fill="both", expand=True)
         btns = ttk.Frame(right)
@@ -184,6 +185,13 @@ class AnlasmaTab(ttk.Frame):
                     if r["hatali"]:
                         msg += f", {len(r['hatali'])} okunamayan"
                     self.status.set(msg)
+                    bos = self.motor.textless_documents()
+                    if bos:
+                        messagebox.showwarning(
+                            "Metin okunamayan PDF'ler",
+                            f"{len(bos)} anlasmadan metin okunamadi (buyuk ihtimalle taranmis PDF):\n\n"
+                            + "\n".join(f"• {d['file_name']}" for d in bos[:15])
+                            + "\n\nBunlarin icinde arama yapmak icin OCR gerekir.")
                     self._refresh_categories()
                     self.search()
                 elif kind == "err":
@@ -257,7 +265,13 @@ class AnlasmaTab(ttk.Frame):
             meta.append("Tarihler: " + ", ".join(m["tarihler"]))
         if m.get("tutarlar"):
             meta.append("Tutarlar: " + ", ".join(m["tutarlar"]))
+        st = self.motor.text_stats(it["doc_id"])
+        meta.append(f"Okunan metin: {st['karakter']:,} karakter, {st['madde']} madde, {st['sayfa']} sayfa"
+                    + (f" ({st['ocr_sayfa']} sayfa OCR ile)" if st["ocr_sayfa"] else ""))
         parts = [(doc["title"] + "\n", ("h",)), ("\n".join(meta) + "\n\n", ("meta",))]
+        if st["metinsiz"]:
+            parts.append(("UYARI: Bu PDF'ten metin okunamadi. Buyuk ihtimalle taranmis (resim) PDF; icinde arama "
+                          "yapabilmek icin OCR (resimden yazi tanima) gerekir.\n\n", ("warn",)))
         q = self.qvar.get().strip()
         if it["section_id"]:
             s = self.motor.section(it["section_id"], q or None, synonyms=self.syn.get())
@@ -273,6 +287,9 @@ class AnlasmaTab(ttk.Frame):
         else:
             parts.append(("Maddeler:\n", ("h",)))
             parts += [(f"  • {x['heading']}  (s. {x['page_start']})\n", ()) for x in doc.get("sections", [])]
+            if st["ornek"]:
+                parts.append(("\nOkunan metinden ornek (bozuk karakter varsa PDF metni duzgun okunamiyor):\n", ("h",)))
+                parts.append((st["ornek"] + " ...\n", ("meta",)))
         self._write(parts)
 
     def _open_pdf(self):
