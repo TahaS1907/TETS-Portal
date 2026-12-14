@@ -18,11 +18,18 @@ if not errorlevel 1 goto ok
 echo.
 echo Indirme basarisiz. Sirket aginin SSL denetimi olabilir; Windows'un guvendigi sertifikalarla tekrar deneniyor...
 "%PY%" tools\windows_sertifikalari.py .venv\sertifikalar.pem
-if errorlevel 1 goto fail
+if errorlevel 1 goto trusted
 "%PY%" -m pip install --cert .venv\sertifikalar.pem -r requirements.txt
-if errorlevel 1 goto fail
+if errorlevel 1 goto trusted
 rem Sonraki pip komutlari da ayni sertifikalari kullansin (sadece bu sanal ortam icin)
 "%PY%" -m pip config --site set global.cert "%CD%\.venv\sertifikalar.pem" >nul
+goto ok
+
+:trusted
+echo.
+echo Sirkette onceden kullanilan yontemle (--trusted-host) tekrar deneniyor...
+"%PY%" -m pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org -r requirements.txt
+if errorlevel 1 goto fail
 goto ok
 
 :fail

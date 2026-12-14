@@ -23,6 +23,11 @@ from .config import save_preference
 ALL = "Tümü"
 
 
+def _has_module(name: str) -> bool:
+    import importlib.util
+    return importlib.util.find_spec(name) is not None
+
+
 def default_db_path() -> str:
     base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "TETS-Portal"
     return str(base / "anlasmalar.db")
@@ -144,6 +149,11 @@ class AnlasmaTab(ttk.Frame):
             messagebox.showwarning("Klasör", "Önce anlaşma klasörünü seçin.")
             return
         if self._scanning or not self.motor:
+            return
+        missing = [m for m in ("pypdf", "pdfplumber") if not _has_module(m)]
+        if len(missing) == 2:
+            messagebox.showwarning("Eksik paket", "PDF okuma paketleri (pypdf, pdfplumber) kurulu degil.\n\n"
+                                   "Uygulamayi kapatip KURULUM.bat'i calistirin.")
             return
         self._scanning = True
         self.btn_scan.state(["disabled"])
