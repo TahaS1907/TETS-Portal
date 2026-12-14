@@ -124,6 +124,26 @@ def _win_ocr_page(path: str, page_index: int, lang: str = "tr") -> str:
             pass
 
 
+def ocr_status() -> str:
+    """Kullaniciya gosterilecek OCR durumu."""
+    if ocr_available("tur"):
+        return "OCR hazır: Tesseract (Türkçe)"
+    try:
+        import pypdfium2  # noqa: F401
+        from winrt.windows.media.ocr import OcrEngine
+
+        langs = [l.language_tag for l in OcrEngine.available_recognizer_languages]
+        if not langs:
+            return "OCR yok: Windows'ta OCR dili yüklü değil"
+        tr = any(t.lower().startswith("tr") for t in langs)
+        return ("OCR hazır: Windows OCR (" + ", ".join(langs) + ")"
+                + ("" if tr else " - Türkçe OCR dili yok, İngilizce ile okunur; arama yine çalışır"))
+    except ImportError:
+        return "OCR yok: KURULUM.bat ile ek paketleri kurun (taranmış PDF'ler okunamaz)"
+    except Exception as e:  # noqa: BLE001
+        return f"OCR kullanılamıyor: {e}"
+
+
 _OCR_READY = None
 
 

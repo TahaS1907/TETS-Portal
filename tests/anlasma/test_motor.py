@@ -180,3 +180,18 @@ def test_eski_doc_word_yoksa_anlasilir_hata(tmp_path):
     (folder / "Eski.doc").write_bytes(b"\xd0\xcf\x11\xe0 sahte")
     st = AnlasmaArama(tmp_path / "d.db").index_folder(folder)
     assert st["hatali"] and ".doc" in st["hatali"][0]["hata"]
+
+
+def test_dosya_turu(motor, tmp_path):
+    from anlasma_arama.engine import TUR_PDF, TUR_TARANMIS_OCR, TUR_TARANMIS_YOK, TUR_WORD, file_type
+    assert file_type("a.docx", 1, 0, 10) == TUR_WORD
+    assert file_type("a.pdf", 10, 0, 100) == TUR_TARANMIS_YOK
+    assert file_type("a.pdf", 10, 10, 9000) == TUR_TARANMIS_OCR
+    assert file_type("a.pdf", 10, 0, 9000) == TUR_PDF
+    turler = {d["file_name"]: d["tur"] for d in motor.documents()}
+    assert turler["Kira_Sozlesmesi_Kadikoy_Ofis.pdf"] == TUR_PDF
+    beklenen = TUR_TARANMIS_OCR if ocr_available("tur") else TUR_TARANMIS_YOK
+    assert turler["Bakim_Sozlesmesi_Taranmis.pdf"] == beklenen
+    assert motor.doc_type(next(d["id"] for d in motor.documents() if d["file_name"].startswith("Kira"))) == TUR_PDF
+    from anlasma_arama.extract import ocr_status
+    assert ocr_status().startswith(("OCR hazır", "OCR yok", "OCR kullanılamıyor"))

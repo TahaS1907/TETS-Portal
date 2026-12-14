@@ -18,6 +18,8 @@ from tkinter import filedialog, messagebox, ttk
 import tkinter as tk
 from tkinter.scrolledtext import ScrolledText
 
+from anlasma_arama.engine import TUR_TARANMIS_YOK, TURLER
+
 from .config import save_preference
 
 ALL = "Tümü"
@@ -59,6 +61,8 @@ class AnlasmaTab(ttk.Frame):
         self.btn_scan.pack(side="left", padx=2)
         self.info = tk.StringVar(value="")
         ttk.Label(top, textvariable=self.info, foreground="#555").pack(side="right")
+        self.ocr_info = tk.StringVar(value="")
+        ttk.Label(self, textvariable=self.ocr_info, foreground="#555").pack(anchor="w", pady=(4, 0))
 
         srch = ttk.Frame(self)
         srch.pack(fill="x", pady=(8, 2))
@@ -72,6 +76,11 @@ class AnlasmaTab(ttk.Frame):
         self.cat.set(ALL)
         self.cat.pack(side="left")
         self.cat.bind("<<ComboboxSelected>>", lambda _e: self.search())
+        ttk.Label(srch, text="Tür").pack(side="left", padx=(10, 4))
+        self.typ = ttk.Combobox(srch, state="readonly", width=22, values=[ALL] + TURLER)
+        self.typ.set(ALL)
+        self.typ.pack(side="left")
+        self.typ.bind("<<ComboboxSelected>>", lambda _e: self.search())
         self.syn = tk.BooleanVar(value=bool(self.cfg.get("es_anlamli", True)))
         ttk.Checkbutton(srch, text="Eş anlamlıları da ara", variable=self.syn,
                         command=self.search).pack(side="left", padx=8)
@@ -82,13 +91,17 @@ class AnlasmaTab(ttk.Frame):
         pan = ttk.PanedWindow(self, orient="horizontal")
         pan.pack(fill="both", expand=True, pady=(6, 0))
         left = ttk.Frame(pan)
-        self.tree = ttk.Treeview(left, columns=("sayfa", "kategori"), show="tree headings", selectmode="browse")
+        self.tree = ttk.Treeview(left, columns=("tur", "sayfa", "kategori"), show="tree headings",
+                                 selectmode="browse")
         self.tree.heading("#0", text="Anlaşma / madde")
+        self.tree.heading("tur", text="Dosya türü")
         self.tree.heading("sayfa", text="Sayfa")
         self.tree.heading("kategori", text="Kategori")
-        self.tree.column("#0", width=420)
-        self.tree.column("sayfa", width=60, anchor="center")
-        self.tree.column("kategori", width=150)
+        self.tree.column("#0", width=380)
+        self.tree.column("tur", width=160)
+        self.tree.column("sayfa", width=55, anchor="center")
+        self.tree.column("kategori", width=140)
+        self.tree.tag_configure("okunamadi", foreground="#C8102E")
         sb = ttk.Scrollbar(left, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -129,6 +142,8 @@ class AnlasmaTab(ttk.Frame):
     def _refresh_categories(self):
         if not self.motor:
             return
+        from anlasma_arama.extract import ocr_status
+        self.ocr_info.set(ocr_status())
         counts = self.motor.category_counts()
         total = sum(n for _, n in counts)
         self.info.set(f"{total} anlaşma indekslendi")
@@ -215,24 +230,31 @@ class AnlasmaTab(ttk.Frame):
         cat = None if self.cat.get() in ("", ALL) else self.cat.get()
         self.tree.delete(*self.tree.get_children())
         self.items.clear()
+        typ = None if self.typ.get() in ("", ALL) else self.typ.get()
         if not q:
-            docs = self.motor.documents(cat)
+            docs = [d for d in self.motor.documents(cat) if not typ or d["tur"] == typ]
             for d in docs:
-                iid = self.tree.insert("", "end", text=d["title"], values=(d.get("n_pages") or "", d["category"]))
+                iid = self.tree.insert("", "end", text=d["title"], values=(d["tur"], d.get("n_pages") or "", d["category"]),
+                                       tags=("okunamadi",) if d["tur"] == TUR_TARANMIS_YOK else ())
                 self.items[iid] = {"doc_id": d["id"], "section_id": None, "page": 1}
-            self.status.set(f"{len(docs)} anlaşma" + (f" ({cat})" if cat else ""))
+            sayim = {}
+            for d in docs:
+                sayim[d["tur"]] = sayim.get(d["tur"], 0) + 1
+            self.status.set(f"{len(docs)} anlaşma: " + ", ".join(f"{n} {t}" for t, n in sayim.items()))
             return
         res = self.motor.search(q, category=cat, limit=100, hits_per_doc=20, synonyms=self.syn.get())
+        types = {d["doc_id"]: self.motor.doc_type(d["doc_id"]) for d in res}
+        res = [d for d in res if not typ or types[d["doc_id"]] == typ]
         n_sec = 0
         for d in res:
             iid = self.tree.insert("", "end", text=f"{d['title']}  ({d['match_count']} eşleşme)",
-                                   values=("", d["category"]), open=len(res) <= 5)
+                                   values=(types[d["doc_id"]], "", d["category"]), open=len(res) <= 5)
             first = d["hits"][0] if d["hits"] else None
             self.items[iid] = {"doc_id": d["doc_id"], "section_id": first and first["section_id"],
                                "page": first["page_start"] if first else 1}
             for h in d["hits"]:
                 pg = h["page_start"] if h["page_start"] == h["page_end"] else f"{h['page_start']}-{h['page_end']}"
-                cid = self.tree.insert(iid, "end", text=h["heading"], values=(pg, ""))
+                cid = self.tree.insert(iid, "end", text=h["heading"], values=("", pg, ""))
                 self.items[cid] = {"doc_id": d["doc_id"], "section_id": h["section_id"], "page": h["page_start"]}
                 n_sec += 1
         self.status.set(f'"{q}": {len(res)} anlaşmada {n_sec} ilgili madde' if res else f'"{q}" için sonuç yok')
@@ -258,7 +280,8 @@ class AnlasmaTab(ttk.Frame):
             return
         self.doc_cat.set(doc["category"])
         m = doc.get("meta") or {}
-        meta = [f"Dosya: {doc['file_name']} ({doc.get('n_pages') or '?'} sayfa)   Kategori: {doc['category']}"]
+        meta = [f"Dosya: {doc['file_name']} ({doc.get('n_pages') or '?'} sayfa)   Tür: {self.motor.doc_type(it['doc_id'])}"
+                f"   Kategori: {doc['category']}"]
         if m.get("taraflar"):
             meta.append("Taraflar: " + " · ".join(m["taraflar"]))
         if m.get("tarihler"):

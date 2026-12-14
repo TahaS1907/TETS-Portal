@@ -414,9 +414,19 @@ class AnlasmaArama:
         sql += " ORDER BY title COLLATE NOCASE"
         with self._conn() as c:
             rows = [dict(r) for r in c.execute(sql, args)]
+            chars = {r["doc_id"]: r["n"] for r in c.execute(
+                "SELECT doc_id, COALESCE(SUM(LENGTH(text)), 0) AS n FROM sections GROUP BY doc_id")}
         for r in rows:
             r["meta"] = json.loads(r["meta"] or "{}")
+            r["tur"] = file_type(r["file_name"], r["n_pages"], r["ocr_pages"], chars.get(r["id"], 0))
         return rows
+
+    def doc_type(self, doc_id: int) -> str:
+        """Dosya turu: PDF | Taranmis PDF (OCR ile okundu) | Taranmis PDF (okunamadi) | Word."""
+        with self._conn() as c:
+            d = c.execute("SELECT file_name, n_pages, ocr_pages FROM documents WHERE id = ?", (doc_id,)).fetchone()
+            n = c.execute("SELECT COALESCE(SUM(LENGTH(text)), 0) FROM sections WHERE doc_id = ?", (doc_id,)).fetchone()[0]
+        return file_type(d["file_name"], d["n_pages"], d["ocr_pages"], n) if d else ""
 
     def category_counts(self) -> list[tuple[str, int]]:
         with self._conn() as c:
@@ -429,6 +439,25 @@ class AnlasmaArama:
 
     def all_categories(self) -> list[str]:
         return list(self.categories) + [OTHER]
+
+
+# ---------------------------------------------------------------- dosya turu
+TUR_PDF = "PDF"
+TUR_TARANMIS_OCR = "Taranmış PDF (OCR)"
+TUR_TARANMIS_YOK = "Taranmış PDF (okunamadı)"
+TUR_WORD = "Word"
+TURLER = [TUR_PDF, TUR_TARANMIS_OCR, TUR_TARANMIS_YOK, TUR_WORD]
+
+
+def file_type(file_name: str, n_pages, ocr_pages, n_chars: int) -> str:
+    ext = Path(file_name).suffix.lower()
+    if ext in (".docx", ".doc"):
+        return TUR_WORD
+    if n_chars / max(1, n_pages or 1) < 50:
+        return TUR_TARANMIS_YOK
+    if ocr_pages:
+        return TUR_TARANMIS_OCR
+    return TUR_PDF
 
 
 # ---------------------------------------------------------------- snippet
