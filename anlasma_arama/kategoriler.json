@@ -1,0 +1,146 @@
+{
+  "_aciklama": "Kategori adı: anahtar kelimeler. Kelimeler önek olarak aranır ve Türkçe karakter/büyük-küçük harf farkı önemsenmez. Kendi kategorilerinizi ekleyip çıkarabilirsiniz; değişiklikten sonra 'yeniden-kategorile' komutunu çalıştırın.",
+  "Kira": [
+    "kira sözleşmesi",
+    "kiracı",
+    "kiraya veren",
+    "kira bedeli",
+    "mecur",
+    "kiralanan"
+  ],
+  "Hizmet": [
+    "hizmet sözleşmesi",
+    "hizmet alan",
+    "hizmet veren",
+    "hizmet bedeli",
+    "hizmet alım"
+  ],
+  "Gizlilik (NDA)": [
+    "gizlilik sözleşmesi",
+    "gizlilik taahhüt",
+    "gizli bilgi",
+    "ifşa",
+    "non-disclosure",
+    "confidential information"
+  ],
+  "Satış / Satın Alma": [
+    "satış sözleşmesi",
+    "satın alma",
+    "satıcı",
+    "alıcı",
+    "mal bedeli",
+    "sipariş"
+  ],
+  "İş / Personel": [
+    "iş sözleşmesi",
+    "işçi",
+    "işveren",
+    "deneme süresi",
+    "kıdem tazminatı",
+    "fazla mesai"
+  ],
+  "Bayilik / Distribütörlük": [
+    "bayilik",
+    "bayi",
+    "distribütör",
+    "münhasır",
+    "satış bölgesi"
+  ],
+  "Lisans / Yazılım": [
+    "lisans",
+    "yazılım",
+    "kaynak kod",
+    "fikri mülkiyet",
+    "license",
+    "software"
+  ],
+  "Danışmanlık": [
+    "danışmanlık",
+    "danışman"
+  ],
+  "Kredi / Finans": [
+    "kredi",
+    "faiz",
+    "teminat",
+    "kefil",
+    "rehin",
+    "ödünç"
+  ],
+  "Eser / İnşaat": [
+    "eser sözleşmesi",
+    "yüklenici",
+    "inşaat",
+    "iş sahibi",
+    "hakediş"
+  ],
+  "Bakım / Teknik Destek": [
+    "bakım",
+    "onarım",
+    "teknik destek",
+    "yedek parça",
+    "arıza"
+  ],
+  "Ortaklık / Pay": [
+    "hissedar",
+    "pay devri",
+    "pay sahipleri",
+    "ortaklık",
+    "sermaye artırım"
+  ],
+  "Protokol / Mutabakat": [
+    "protokol",
+    "mutabakat",
+    "niyet mektubu",
+    "memorandum"
+  ],
+  "Parça Havuzu (Pool)": [
+    "pool",
+    "pooling",
+    "havuz",
+    "parça havuzu",
+    "pool access"
+  ],
+  "Exchange": [
+    "exchange",
+    "değişim",
+    "exchange fee",
+    "core return",
+    "core unit"
+  ],
+  "Onarım / Repair": [
+    "repair",
+    "overhaul",
+    "onarım",
+    "shop visit",
+    "turnaround time",
+    "tat"
+  ],
+  "PBH / Flight Hour": [
+    "power by the hour",
+    "pbh",
+    "flight hour",
+    "uçuş saati",
+    "fh rate"
+  ],
+  "Kiralama / Lease": [
+    "lease agreement",
+    "lessor",
+    "lessee",
+    "wet lease",
+    "dry lease",
+    "kiralayan"
+  ],
+  "Garanti / Warranty": [
+    "warranty",
+    "garanti",
+    "guarantee",
+    "warranty period"
+  ],
+  "Yedek Parça Satın Alma": [
+    "spare parts",
+    "purchase order",
+    "general terms agreement",
+    "gta",
+    "yedek parça"
+  ]
+}

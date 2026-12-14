@@ -1,0 +1,116 @@
+"""pytest tests/  — sahte PDF'lerle uçtan uca test."""
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from anlasma_arama import AnlasmaArama
+from anlasma_arama.extract import ocr_available
+from anlasma_arama.normalize import fold, parse_query, to_fts_query, variants
+
+HERE = Path(__file__).parent
+
+
+@pytest.fixture(scope="module")
+def motor(tmp_path_factory):
+    d = tmp_path_factory.mktemp("pdf")
+    subprocess.run([sys.executable, str(HERE / "ornek_pdf_olustur.py"), str(d)], check=True)
+    m = AnlasmaArama(tmp_path_factory.mktemp("db") / "t.db")
+    st = m.index_folder(d)
+    assert st["eklenen"] == 5 and not st["hatali"]
+    m._folder = d
+    return m
+
+
+def titles(res):
+    return {r["title"] for r in res}
+
+
+def test_fold_uzunluk_korunur():
+    for s in ["FESİH", "Işık", "ŞİRKET ÇALIŞANI", "Ğ"]:
+        assert len(fold(s)) == len(s)
+    assert fold("FESİH") == fold("fesıh") == "fesih"
+
+
+def test_unlu_dusmesi():
+    assert "fesh" in variants("fesih")
+    assert "akd" in variants("akit")
+
+
+def test_turkce_harf_farki(motor):
+    assert titles(motor.search("KADIKÖY")) == titles(motor.search("kadikoy")) == {"KİRA SÖZLEŞMESİ"}
+
+
+def test_fesih_tum_cekimler(motor):
+    # feshedebilir / feshetme dahil; 5. belge taranmis PDF oldugundan ancak OCR kuruluysa okunur
+    assert len(motor.search("fesih")) == (5 if ocr_available("tur") else 4)
+
+
+def test_ifade_ve_haric(motor):
+    assert titles(motor.search('"cezai şart"')) == {"HİZMET SÖZLEŞMESİ", "GİZLİLİK SÖZLEŞMESİ"}
+    assert titles(motor.search('"cezai şart" -gizlilik')) == {"HİZMET SÖZLEŞMESİ"}
+
+
+def test_kategori(motor):
+    cats = {d["title"]: d["category"] for d in motor.documents()}
+    assert cats["KİRA SÖZLEŞMESİ"] == "Kira"
+    assert cats["GİZLİLİK SÖZLEŞMESİ"] == "Gizlilik (NDA)"
+    assert motor.search("fesih", category="Kira")[0]["title"] == "KİRA SÖZLEŞMESİ"
+
+
+def test_elle_kategori_korunur(motor):
+    doc = next(d for d in motor.documents() if d["title"] == "KİRA SÖZLEŞMESİ")
+    motor.set_category(doc["id"], "Protokol / Mutabakat")
+    motor.recategorize()
+    assert motor.document(doc["id"])["category"] == "Protokol / Mutabakat"
+    motor.set_category(doc["id"], None)
+
+
+def test_sayfa_ve_vurgu(motor):
+    hit = motor.search("depozito")[0]["hits"][0]
+    assert hit["page_start"] >= 1
+    assert "<mark>depozito</mark>" in hit["snippet_html"]
+
+
+def test_degismeyen_atlanir(motor):
+    assert motor.index_folder(motor._folder)["degismeyen"] == 5
+
+
+@pytest.mark.skipif(not ocr_available("tur"), reason="tesseract/tur yok")
+def test_taranmis_pdf_ocr(motor):
+    assert "BAKIM VE ONARIM SÖZLEŞMESİ" in titles(motor.search("arıza müdahale"))
+
+
+def test_parca_no_bitisik_aranir():
+    assert to_fts_query(parse_query("325-035-002-0")) == '"325 035 002 0"'
+    assert to_fts_query(parse_query("kira-bedeli")) == '"kira"* AND "bedeli"*'
+
+
+def test_es_anlamlilar(motor):
+    # "termination" Turkce anlasmalarda gecmez; es anlamli acikken fesih maddeleri bulunur
+    assert motor.search("termination", synonyms=False) == []
+    assert len(motor.search("termination", synonyms=True)) >= 4
+
+
+def test_degismeyen_dosya_okunmadan_atlanir(motor, monkeypatch):
+    monkeypatch.setattr(type(motor), "_sha256", staticmethod(lambda p: (_ for _ in ()).throw(AssertionError("okundu"))))
+    assert motor.index_folder(motor._folder)["degismeyen"] == 5
+
+
+def test_ingilizce_madde_basliklari():
+    from anlasma_arama.sections import split_sections
+    secs = split_sections(["ARTICLE 1 DEFINITIONS\nx y z words here\nClause 2 Term\nfive years term text\n"
+                           "Section 3 Termination\neither party may terminate"])
+    assert [s.heading.split()[0].lower() for s in secs] == ["article", "clause", "section"]
+
+
+def test_sekmenin_kullandigi_cagrilar(motor):
+    """Sozlesme Arama sekmesinin kullandigi motor cagrilari (vurgu konumlari dahil)."""
+    res = motor.search("depozito", synonyms=True, hits_per_doc=20, limit=100)
+    hit = res[0]["hits"][0]
+    s = motor.section(hit["section_id"], "depozito", synonyms=True)
+    assert s["spans"] and all(s["text"][a:b].lower().startswith("depozito") for a, b in s["spans"])
+    doc = motor.document(res[0]["doc_id"])
+    assert doc["sections"] and doc["category"] in motor.all_categories()
+    assert sum(n for _, n in motor.category_counts()) == 5

@@ -95,9 +95,11 @@ class App(tk.Tk):
         nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=10, pady=(0, 6))
         self._fa_tab(nb)
-        self._env_tab(nb)
-        self._settings_tab(nb)
         self.status = tk.StringVar(value="Hazir")
+        self._env_tab(nb)
+        from .anlasma_tab import AnlasmaTab
+        nb.add(AnlasmaTab(nb, self.cfg, self.status), text="  Sözleşme Arama  ")
+        self._settings_tab(nb)
         bar = ttk.Frame(self)
         bar.pack(fill="x", padx=10, pady=(0, 8))
         self.progress = ttk.Progressbar(bar, mode="indeterminate", length=180)

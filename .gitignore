@@ -7,3 +7,6 @@ config.yaml
 ~$*.xlsx
 ogrenilen_ayarlar.yaml
 kullanici_tercihleri.yaml
+*.db
+*.db-wal
+*.db-shm

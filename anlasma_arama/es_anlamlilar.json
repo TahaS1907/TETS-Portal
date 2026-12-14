@@ -1,0 +1,21 @@
+{
+  "_aciklama": "Es anlamlilar: anahtar aranirsa listedekiler de bulunur (ve tersi). Kelimeler onek olarak, cok kelimeli olanlar bitisik ifade olarak aranir. Ekranda 'Es anlamlilari da ara' isaretliyken kullanilir.",
+  "fesih": ["sona erdirme", "iptal", "termination", "terminate", "cancellation"],
+  "cezai şart": ["ceza", "penalty", "liquidated damages"],
+  "teslim": ["teslimat", "delivery"],
+  "garanti": ["warranty", "guarantee"],
+  "onarım": ["tamir", "repair", "overhaul"],
+  "bakım": ["maintenance", "MRO"],
+  "kira": ["lease", "rental", "kiralama"],
+  "bedel": ["ücret", "fiyat", "price", "fee", "rate"],
+  "gizlilik": ["confidentiality", "confidential"],
+  "değişim": ["exchange"],
+  "havuz": ["pool", "pooling"],
+  "süre": ["term", "duration"],
+  "yedek parça": ["spare part", "spares"],
+  "sorumluluk": ["liability"],
+  "mücbir sebep": ["force majeure"],
+  "uyuşmazlık": ["dispute", "arbitration", "tahkim"],
+  "sigorta": ["insurance"],
+  "vergi": ["tax"]
+}

@@ -84,6 +84,13 @@ DEFAULTS: dict = {
         },
     },
     "cikti_klasoru": "Raporlar",
+    # Sozlesme Arama sekmesi (PDF anlasmalar tamamen yerelde indekslenir)
+    "anlasma": {
+        "klasor": "",        # anlasma PDF'lerinin klasoru (ekrandan secilir; ortak ag klasoru olabilir)
+        "veritabani": "",    # bos: %LOCALAPPDATA%\\TETS-Portal\\anlasmalar.db (her kullanicida yerel)
+        "es_anlamli": True,  # aramada es anlamlilari da kullan (anlasma_arama/es_anlamlilar.json)
+        "ocr": "auto",       # taranmis PDF icin OCR: auto | never | always (Tesseract kuruluysa)
+    },
 }
 
 
@@ -114,6 +121,8 @@ def load_config(path: str | Path | None = None) -> dict:
             pref = yaml.safe_load(f) or {}
         if pref.get("export_yontemi"):
             cfg["qlik"]["export_yontemi"] = pref["export_yontemi"]
+        if pref.get("anlasma_klasor"):
+            cfg.setdefault("anlasma", {})["klasor"] = pref["anlasma_klasor"]
     for sec in ("fa_hareket", "fa_listesi", "envanter"):
         cfg["qlik"][sec]["_bolum"] = sec
     out_dir = Path(cfg["cikti_klasoru"])
