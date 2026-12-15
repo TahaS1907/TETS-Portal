@@ -10,3 +10,5 @@ kullanici_tercihleri.yaml
 *.db
 *.db-wal
 *.db-shm
+build/
+dist/

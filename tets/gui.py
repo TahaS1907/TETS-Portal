@@ -401,7 +401,11 @@ class App(tk.Tk):
 
     def _demo(self):
         sys.path.insert(0, str(ROOT))
-        from tests.sample_data import write
+        try:
+            from tests.sample_data import write
+        except ImportError:
+            messagebox.showinfo("Ornek veri", "Ornek veri bu pakette yok (sadece gelistirme kopyasinda).")
+            return
         h, f = write(ROOT / "ornek_veri")
         self.excel_files = [str(h)]
         self.excel_lbl.set(h.name + "  (ornek)")

@@ -31,6 +31,13 @@ Tarayıcı profili saklandığı için oturum açık kaldıkça şifre tekrar so
 Sayfayı yeniden seçmek için: **Ayarlar > Kayıtlı Qlik sayfalarını unut**.
 Portal olmadan denemek için: **Ayarlar > Örnek veri ile dene**.
 
+## Herkesin kullanımı için paket (exe)
+
+`PAKETLE.bat` uygulamayı Python ve bütün paketleriyle birlikte `dist\TETS-Portal` klasörüne paketler
+(`TETS-Portal.exe` + `_internal` + `config.yaml` + `KULLANIM.txt`). Bu klasörün tamamı ortak bir ağ klasörüne
+kopyalanır; kullanıcılar Python kurmadan `TETS-Portal.exe` ile açar. Ortak ayar `config.yaml` exe'nin yanındadır;
+raporlar herkesin `Belgeler\TETS-Portal Raporlar` klasörüne, kişisel ayarlar `%LOCALAPPDATA%\TETS-Portal`'a yazılır.
+
 Komut satırı da var:
 ```
 python -m tets.cli fa --excel ornek_veri/ornek_hareketler.xlsx --pn 3214-01 --sn A100

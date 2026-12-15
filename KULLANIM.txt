@@ -1,0 +1,24 @@
+TETS PORTAL - KULLANIM
+======================
+
+ACMAK
+  Bu klasordeki TETS-Portal.exe dosyasina cift tiklayin. Baska bir sey kurmaniza gerek yoktur
+  (Python ve paketler icindedir; tarayici olarak bilgisayarinizdaki Microsoft Edge kullanilir).
+  Kolay erisim icin: TETS-Portal.exe'ye sag tik > Diger secenekler > Kisayol olustur,
+  olusan kisayolu masaustunuze tasiyin.
+
+ILK KULLANIM
+  1) "Qlik'i Ac" ile Edge acilir; Qlik Sense'e kendi kullanici adiniz/sifrenizle girin.
+  2) FA Takip / Envanter sekmelerinde ilk seferde ilgili Qlik sayfasini acmaniz istenebilir;
+     program sayfayi hatirlar.
+  3) Sozlesme Arama ve PMP PROD sekmelerinde klasor/dosya secimi bir kez yapilir, hatirlanir.
+
+KISISEL DOSYALARINIZ (herkesinki ayri tutulur)
+  Raporlar ........ Belgeler\TETS-Portal Raporlar
+  Ayarlar/kayit ... %LOCALAPPDATA%\TETS-Portal   (Qlik sayfalari, tercihler, sozlesme dizini, gunluk)
+  Ortak ayarlar ... bu klasordeki config.yaml (herkes icin ayni; degistirmeyin)
+
+SORUN OLURSA
+  - Exe acilmiyorsa: klasoru kendi bilgisayariniza kopyalayip oradan acin (bazi sirket ayarlari
+    ag klasorunden program calistirmayi engeller). Guvenlik uyarisi cikarsa BT'ye danisin.
+  - Hata kayitlari: %LOCALAPPDATA%\TETS-Portal\tets_portal.log

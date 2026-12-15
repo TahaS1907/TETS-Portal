@@ -2,14 +2,43 @@
 from __future__ import annotations
 
 import copy
+import os
+import shutil
+import sys
 from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
-CONFIG_PATH = ROOT / "config.yaml"
-LEARNED_PATH = ROOT / "ogrenilen_ayarlar.yaml"
-PREF_PATH = ROOT / "kullanici_tercihleri.yaml"   # arayuzden secilen tercihler (orn. okuma yontemi)  # uygulamanin kendi buldugu Qlik sayfa kimlikleri
+# Exe paketinden (PyInstaller) calisirken ROOT, exe'nin bulundugu klasordur (orn. ortak ag klasoru).
+FROZEN = bool(getattr(sys, "frozen", False))
+ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+BUNDLE = Path(getattr(sys, "_MEIPASS", ROOT))   # paketin icindeki dosyalar
+CONFIG_PATH = ROOT / "config.yaml"               # ortak ayarlar (herkes icin ayni)
+
+# Kisiye ozel dosyalar her kullanicinin kendi bilgisayarinda tutulur: ortak klasorde karismaz.
+USER_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "TETS-Portal"
+LEARNED_PATH = USER_DIR / "ogrenilen_ayarlar.yaml"      # uygulamanin buldugu Qlik sayfa kimlikleri
+PREF_PATH = USER_DIR / "kullanici_tercihleri.yaml"      # arayuzden secilen tercihler
+
+
+def _migrate_user_files():
+    """Eski surumde uygulama klasorunde duran kisisel dosyalari kullanici klasorune tasir (bir kez)."""
+    try:
+        USER_DIR.mkdir(parents=True, exist_ok=True)
+        for new in (LEARNED_PATH, PREF_PATH):
+            old = ROOT / new.name
+            if old.exists() and not new.exists():
+                shutil.copy2(old, new)
+    except OSError:
+        pass
+
+
+def default_output_dir() -> Path:
+    """Raporlar: exe'den calisirken her kullanicinin Belgeler klasoru, gelistirme kopyasinda uygulama klasoru."""
+    if FROZEN:
+        docs = Path(os.environ.get("USERPROFILE") or Path.home()) / "Documents"
+        return docs / "TETS-Portal Raporlar"
+    return ROOT / "Raporlar"
 
 DEFAULTS: dict = {
     "fa": {
@@ -118,9 +147,12 @@ def _merge(base: dict, extra: dict) -> dict:
 
 
 def load_config(path: str | Path | None = None) -> dict:
+    _migrate_user_files()
     p = Path(path) if path else CONFIG_PATH
     if not p.exists() and not path:
         p = ROOT / "config.ornek.yaml"
+    if not p.exists() and not path:
+        p = BUNDLE / "config.ornek.yaml"
     user = {}
     if p.exists():
         with open(p, encoding="utf-8") as f:
@@ -143,15 +175,17 @@ def load_config(path: str | Path | None = None) -> dict:
     for sec in ("fa_hareket", "fa_listesi", "envanter", "envanter_arama"):
         cfg["qlik"][sec]["_bolum"] = sec
     out_dir = Path(cfg["cikti_klasoru"])
-    cfg["cikti_klasoru"] = str(out_dir if out_dir.is_absolute() else ROOT / out_dir)
+    if not out_dir.is_absolute():
+        out_dir = default_output_dir() if str(out_dir) == "Raporlar" else ROOT / out_dir
+    cfg["cikti_klasoru"] = str(out_dir)
     return cfg
 
 
 def ensure_user_config() -> Path:
     """config.yaml yoksa ornekten olusturur ve yolunu dondurur."""
     if not CONFIG_PATH.exists():
-        import shutil
-        shutil.copy(ROOT / "config.ornek.yaml", CONFIG_PATH)
+        src = ROOT / "config.ornek.yaml"
+        shutil.copy(src if src.exists() else BUNDLE / "config.ornek.yaml", CONFIG_PATH)
     return CONFIG_PATH
 
 
@@ -163,6 +197,12 @@ def _fill_empty(cfg: dict, learned: dict):
             cfg[k] = v
 
 
+def _write_yaml(path: Path, data: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+
+
 def save_learned(section: str, values: dict):
     """Kullanicinin tarayicida actigi Qlik sayfasini bir sonraki sefer icin saklar."""
     data = {}
@@ -170,13 +210,16 @@ def save_learned(section: str, values: dict):
         with open(LEARNED_PATH, encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
     data.setdefault("qlik", {}).setdefault(section, {}).update(values)
-    with open(LEARNED_PATH, "w", encoding="utf-8") as f:
-        yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+    _write_yaml(LEARNED_PATH, data)
 
 
 def forget_learned():
-    if LEARNED_PATH.exists():
-        LEARNED_PATH.unlink()
+    for p in (LEARNED_PATH, ROOT / LEARNED_PATH.name):   # eski surumden kalan kopya da silinsin
+        try:
+            if p.exists():
+                p.unlink()
+        except OSError:
+            pass
 
 
 def save_preference(name: str, value):
@@ -185,5 +228,4 @@ def save_preference(name: str, value):
         with open(PREF_PATH, encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
     data[name] = value
-    with open(PREF_PATH, "w", encoding="utf-8") as f:
-        yaml.safe_dump(data, f, allow_unicode=True)
+    _write_yaml(PREF_PATH, data)
