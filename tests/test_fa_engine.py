@@ -103,7 +103,7 @@ def test_toplu(files):
     src = open_source(cfg, "excel", [files[0]])
     cfg = {**cfg, "cikti_klasoru": str(files[0].parent)}
     results, path = run_batch(src, cfg, files[1])
-    assert len(results) == 14 and path.exists()
+    assert len(results) == 15 and path.exists()
     assert all(r.status != "HATA" for r in results)
 
 
@@ -213,9 +213,21 @@ def test_envanter_arama_kutular_ve_sayim():
     from tets.envanter import apply_filters
     cfg = load_config()
     f = criteria_to_filters(cfg, {"PN": " 2615480-1 ", "Condition": "", "PID Category": "ROT, EXP", "Chapter": "  "})
-    assert f == {"FA_PN": ["2615480-1"], "PID_CATEGORY": ["ROT", "EXP"]}
-    df = pd.DataFrame({"FA NO": ["1", "2", "3", "3"], "FA_PN": ["2615480-1"] * 4,
+    assert f == {"PID_PN": ["2615480-1"], "PID_CATEGORY": ["ROT", "EXP"]}
+    df = pd.DataFrame({"FA NO": ["1", "2", "3", "3"], "PID_PN": ["2615480-1"] * 4,
                        "PID_CATEGORY": ["ROT", "exp", "CON", "ROT"], "PID_SN": ["A", "B", "C", "D"]})
     out = apply_filters(df, f)
     assert len(out) == 3
     assert summarize(out) == {"adet": 3, "fa": 3, "parca_sn": 3}
+
+
+def test_atanabilir_pozisyona_bakmadan_yakin_parca(engine):
+    r = engine.trace("7100-2", "U1")
+    assert r.status == "ATANABILIR" and r.final["sn"] == "U9"
+    t = r.text()
+    assert "atanabilir" in t and "SON YORUM" in t
+
+
+def test_yakin_parca_yoksa_yine_fa_silinmeli(engine):
+    r = engine.trace("EO-5566", "E1")
+    assert r.status == "FA_SIL" and "yakın parça yok" in r.text()

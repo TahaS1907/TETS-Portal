@@ -86,6 +86,9 @@ def rows():
         # ---------------- XO: sorgulanan parcanin kendisi sokulup EXCHANGE ISSUED ile gitmis
         R("05.03.2026", "AC REMOVE", "6300-1", "J1", "G980", "PUMP FUEL", "", "TC-JFV", "LH", wo="W21"),
         R("12.03.2026", "EXCHANGE/ISSUED", "6300-1", "J1", "G980", "PUMP FUEL", "", loc="IST"),
+        # ---------------- Atanabilir: kesin karsilik yok; 5 gun once farkli pozisyondan PN koku/aciklamasi ayni parca sokulmus
+        R("06.04.2026", "AC REMOVE", "7100-1", "U9", "G990", "PUMP FUEL BOOST", "", "TC-JHK", "RH WING", wo="W31"),
+        R("11.04.2026", "AC INSTALL", "7100-2", "U1", "G991", "PUMP,FUEL BOOST", "", "TC-JHK", "LH ENG", wo="W30"),
         # ---------------- FA dogru: parca sokulmus, bir daha takilmamis
         R("11.11.2025", "AC REMOVE", "8800", "K1", "", "COMPUTER FMC", "", "TC-JAA", "E/E BAY", wo="W11"),
     ]
@@ -110,6 +113,7 @@ FA_LIST = [
     ("FA-1012", "5500-1", "P1", ""),
     ("FA-1013", "6200-1", "H1", ""),
     ("FA-1014", "6300-1", "J1", ""),
+    ("FA-1015", "7100-2", "U1", ""),
 ]
 
 

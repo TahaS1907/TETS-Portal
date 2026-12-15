@@ -88,7 +88,7 @@ DEFAULTS: dict = {
             "app_id": "410f6aca-0d09-4832-9fda-af9287922832",
             "sheet_id": "", "object_id": "",   # ilk seferde sayfayi siz acarsiniz, sistem hatirlar
             # Ekrandaki kutu adi: Qlik'teki alan adi (bos kutular dikkate alinmaz)
-            "alanlar": {"PN": "FA_PN", "Condition": "CONDITION", "PID Category": "PID_CATEGORY",
+            "alanlar": {"PN": "PID_PN", "Condition": "CONDITION", "PID Category": "PID_CATEGORY",
                         "FA No": "FA NO", "GL Company": "GL_COMPANY", "True / False": "FALSE_TRUE",
                         "PN Group": "PN_GROUP", "Location": "LOCATION", "Chapter": "CHAPTER"},
             "export": {"sag_tik_menu": ["Download as", "Download", "İndir", "Indir"],

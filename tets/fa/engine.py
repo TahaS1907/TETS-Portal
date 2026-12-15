@@ -36,6 +36,7 @@ STATUS_TEXT = {
     "DEPODA": "Döngünün sonundaki parça depoda - FA kapatılabilir",
     "FA_DOGRU": "FA doğru parçada",
     "XO_GITTI": "XO ile gitmiş, yerine gelen bekleniyor",
+    "ATANABILIR": "Kesin karşılık yok; PN/açıklaması yakın parça atanabilir (kontrol edin)",
     "BULUNAMADI": "Parçaya ait hareket bulunamadı",
     "LIMIT": "Döngü limiti aşıldı - manuel kontrol gerekli",
     "HATA": "Hata",
@@ -120,6 +121,7 @@ class FAResult:
     scenarios: set[int] = field(default_factory=set)
     confidence: float = 0.0
     changes: list[dict] = field(default_factory=list)
+    suggestion: Candidate | None = None  # kesin karsilik yoksa: PN/aciklamasi yakin, atanabilir parca
     last_move: dict | None = None      # zincir yoksa: parcanin son takma/sokme hareketi
     end_state: str = ""
     end_event: dict | None = None
@@ -344,6 +346,52 @@ class FAEngine:
             best.reasons.append(f"aynı işte {len(rivals) + 1} parça takılmış, pozisyona göre eşleştirildi")
         return best, mine, flags, note
 
+    def loose_candidate(self, inst: dict, used: set) -> Candidate | None:
+        """Kesin eslesme yoksa: ayni ucakta / ayni ust assy'de, genis tarih araliginda sokulen ve
+        PN'i (ayni, koku ayni, ayni grup) ya da aciklamasi yakin olan parcayi POZISYONA BAKMADAN arar."""
+        win_days = 2 * (self.c["motor_pencere_gun"] if self.is_engine(inst) else self.c["pencere_gun"])
+        win = pd.Timedelta(days=win_days)
+        d = inst["date"]
+        if inst["tx_type"] == NHA_INSTALL:
+            if not inst["nha_pn_k"]:
+                return None
+            evs, rem_t = self.src.nha_events(inst["nha_pn"], inst["nha_sn"], d - win, d + win), NHA_REMOVE
+        else:
+            if not inst["aircraft_k"]:
+                return None
+            evs, rem_t = self.src.aircraft_events(inst["aircraft"], d - win, d + win), AC_REMOVE
+        evs = [ev(r) for _, r in evs.iterrows()] if evs is not None and len(evs) else []
+        best = None
+        for r in evs:
+            if r["tx_type"] != rem_t or uid(r) in used or (r["pn_k"] == inst["pn_k"] and r["sn_k"] == inst["sn_k"]):
+                continue
+            reasons, ident = [], 0.0
+            if r["pn_k"] == inst["pn_k"]:
+                ident = 1.0
+                reasons.append("aynı PN")
+            elif pn_base(r["pn"]) == pn_base(inst["pn"]):
+                ident = 0.8
+                reasons.append("PN kökü aynı")
+            elif inst.get("pn_group") and key(inst["pn_group"]) == key(r.get("pn_group", "")):
+                ident = 0.8
+                reasons.append(f"aynı PN grubu ({inst['pn_group']})")
+            elif pn_prefix_ratio(r["pn"], inst["pn"]) >= 0.6:
+                ident = 0.6
+                reasons.append("PN'i benzer")
+            desc = text_similarity(inst.get("description", ""), r.get("description", ""))
+            if desc >= 0.5:
+                reasons.append(f"açıklama %{desc * 100:.0f} benzer")
+            if ident == 0 and desc < 0.5:
+                continue
+            days = abs((r["date"] - d).total_seconds()) / 86400
+            score = 100 * (0.55 * ident + 0.35 * desc + 0.10 * max(0.0, 1 - days / (win_days + 1)))
+            if inst.get("position") and r.get("position"):
+                reasons.append(f"pozisyon farklı olabilir ({r['position']})")
+            reasons.append(f"{days:.0f} gün fark")
+            if best is None or score > best.score:
+                best = Candidate(r, min(score, 79.0), reasons, {2})   # en fazla %79: kesin eslesme degil
+        return best if best and best.score >= 40 else None
+
     # ------------------------------------------------------------------ durum
     @staticmethod
     def state_after(hist: pd.DataFrame, after: dict) -> tuple[str, dict | None]:
@@ -484,6 +532,17 @@ class FAEngine:
                 res.confidence = 70 if not cands else 55
                 if scores:
                     res.confidence = min(res.confidence, min(scores))
+                # Ikinci tarama: pozisyona bakmadan, PN'i / aciklamasi yakin sokulen parca var mi?
+                sug = self.loose_candidate(inst, used)
+                if sug is not None:
+                    res.suggestion = sug
+                    res.status = "ATANABILIR"
+                    res.final = sug.event
+                    res.scenarios.add(2)
+                    res.confidence = min(res.confidence, sug.score)
+                    res.message = (f"Kesin karsilik bulunamadi; pozisyona bakilmadan yapilan aramada "
+                                   f"{part_label(sug.event)} ({', '.join(sug.reasons)}) bulundu: atanabilir.")
+                    res.warnings.append("Bu oneri pozisyon eslesmesi olmadan yapildi; atamadan once kontrol edin.")
                 return res
             r = best.event
             used.add(uid(r))
@@ -583,6 +642,7 @@ def headline(r: "FAResult") -> str:
     return {
         "FA_ATA": f"FA, {_p(f)} parçasına atanmalı.",
         "FA_SIL": "FA silinmeli.",
+        "ATANABILIR": f"Kesin karşılık yok; PN/açıklaması yakın {_p(f)} atanabilir (kontrol edin).",
         "PNSN_CHG": f"PN/SN değişimi geçirilmiş. FA'deki PN/SN, {_p(f)} olarak değiştirilmeli.",
         "DEPODA": f"{_p(f)} depoda. FA kapatılabilir, atanacak parça yok.",
         "FA_DOGRU": "FA doğru parçada, değişiklik gerekmez.",
@@ -599,7 +659,7 @@ def explain(r: "FAResult") -> str:
                                  f"GRB {q['grb']}" if q.get("grb") else "") if x) or "-"
     bar = "═" * 72
     L = [bar, f"FA {q.get('fa_no') or '-'}   |   Sorgulanan: {who}", bar, "", f"SONUÇ: {headline(r)}"]
-    if f and r.status in ("FA_ATA", "PNSN_CHG", "DEPODA", "XO_GITTI"):
+    if f and r.status in ("FA_ATA", "PNSN_CHG", "DEPODA", "XO_GITTI", "ATANABILIR"):
         extra = " / ".join(x for x in (f"GRB {f['grb']}" if f.get("grb") else "", f.get("description", "")) if x)
         if extra:
             L.append(f"       {extra}")
@@ -669,7 +729,16 @@ def explain(r: "FAResult") -> str:
             L.append(f"      (aynı PN, PN grubu ve açıklama benzerliği ile arandı).")
             if i.get("pn", "").startswith("EO"):
                 L.append("      EO'lu kalem: mod kapsamında ek parça olarak takılmış olabilir.")
-            L.append("    → Takılan parçanın karşılığı yok, bu yüzden FA silinmeli.")
+            if r.suggestion is not None:
+                g = r.suggestion.event
+                L.append("    → Pozisyona bakmadan, PN'i / açıklaması yakın sökülen parçalar da arandı:")
+                L.append(f"      {_p(g)} - {g.get('description', '')}, {_d(g['date'])} tarihinde "
+                         f"{_place(g, False)} sökülmüş.")
+                L.append(f"      Neden: {', '.join(r.suggestion.reasons)}")
+                L.append(f"    → SON YORUM: {_p(g)} atanabilir. Pozisyon eşleşmediği için atamadan önce kontrol edin.")
+            else:
+                L.append("    → Pozisyona bakmadan PN/açıklama ile de arandı, yakın parça yok.")
+                L.append("    → Takılan parçanın karşılığı yok, bu yüzden FA silinmeli.")
             if s.alternatives:
                 L.append("      Eşiğin altında kalan olası adaylar (kontrol için):")
                 L.extend(f"        • {_p(a.event)} - {_place(a.event, False)}, {_d(a.event['date'])} "
