@@ -136,6 +136,10 @@ def load_config(path: str | Path | None = None) -> dict:
             cfg["qlik"]["export_yontemi"] = pref["export_yontemi"]
         if pref.get("anlasma_klasor"):
             cfg.setdefault("anlasma", {})["klasor"] = pref["anlasma_klasor"]
+        if pref.get("pmp_dosya"):
+            cfg.setdefault("pmp", {})["dosya"] = pref["pmp_dosya"]
+        if pref.get("pmp_kolonlar"):
+            cfg.setdefault("pmp", {})["kolonlar"] = pref["pmp_kolonlar"]
     for sec in ("fa_hareket", "fa_listesi", "envanter", "envanter_arama"):
         cfg["qlik"][sec]["_bolum"] = sec
     out_dir = Path(cfg["cikti_klasoru"])

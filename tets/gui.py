@@ -100,6 +100,8 @@ class App(tk.Tk):
         self._env_search_tab(nb)
         from .anlasma_tab import AnlasmaTab
         nb.add(AnlasmaTab(nb, self.cfg, self.status), text="  Sözleşme Arama  ")
+        from .pmp_tab import PmpTab
+        nb.add(PmpTab(nb, self.cfg, self.status, open_path), text="  PMP PROD  ")
         self._settings_tab(nb)
         bar = ttk.Frame(self)
         bar.pack(fill="x", padx=10, pady=(0, 8))
