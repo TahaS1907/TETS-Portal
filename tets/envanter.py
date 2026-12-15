@@ -29,9 +29,10 @@ def apply_filters(df: pd.DataFrame, filters: dict) -> pd.DataFrame:
         col = next((c for c in df.columns if header_key(c) == header_key(field)), None)
         if col is None:
             continue
-        want = clean(value)
+        wants = {clean(v) for v in (value if isinstance(value, (list, tuple, set)) else [value])}
+        wants = {"" if w == "NULL" else w for w in wants}
         cells = df[col].map(clean)
-        df = df[cells == ""] if want in ("", "NULL") else df[cells == want]
+        df = df[cells.isin(wants)]
     return df
 
 

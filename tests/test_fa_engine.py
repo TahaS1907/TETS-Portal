@@ -206,3 +206,16 @@ def test_envanter_filtreleri_indirilen_veride():
                        "GL_COMPANY": ["TKAO", "TKAO", "TKAO"], "PID_CATEGORY": ["ROT", "ROT", "ROT"]})
     out = apply_filters(df, {"FALSE_TRUE": "false", "NOTES": "NULL", "GL_COMPANY": "TKAO", "PID_CATEGORY": "ROT"})
     assert len(out) == 2
+
+
+def test_envanter_arama_kutular_ve_sayim():
+    from tets.envanter_arama import criteria_to_filters, summarize
+    from tets.envanter import apply_filters
+    cfg = load_config()
+    f = criteria_to_filters(cfg, {"PN": " 2615480-1 ", "Condition": "", "PID Category": "ROT, EXP", "Chapter": "  "})
+    assert f == {"FA_PN": ["2615480-1"], "PID_CATEGORY": ["ROT", "EXP"]}
+    df = pd.DataFrame({"FA NO": ["1", "2", "3", "3"], "FA_PN": ["2615480-1"] * 4,
+                       "PID_CATEGORY": ["ROT", "exp", "CON", "ROT"], "PID_SN": ["A", "B", "C", "D"]})
+    out = apply_filters(df, f)
+    assert len(out) == 3
+    assert summarize(out) == {"adet": 3, "fa": 3, "parca_sn": 3}

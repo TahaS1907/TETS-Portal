@@ -82,6 +82,19 @@ DEFAULTS: dict = {
                        "veri_secenegi": ["Data", "Veri"],
                        "onay_butonu": ["Export", "Dışa aktar", "Disa aktar", "Apply", "Uygula"]},
         },
+        # Envanter Arama sekmesi: Teknik Envanter Takip Portali > FIXED ASSET DETAIL tablosu
+        "envanter_arama": {
+            "ad": "Teknik Envanter Takip Portali - FIXED ASSET DETAIL",
+            "app_id": "410f6aca-0d09-4832-9fda-af9287922832",
+            "sheet_id": "", "object_id": "",   # ilk seferde sayfayi siz acarsiniz, sistem hatirlar
+            # Ekrandaki kutu adi: Qlik'teki alan adi (bos kutular dikkate alinmaz)
+            "alanlar": {"PN": "FA_PN", "Condition": "CONDITION", "PID Category": "PID_CATEGORY",
+                        "FA No": "FA NO", "GL Company": "GL_COMPANY", "True / False": "FALSE_TRUE",
+                        "PN Group": "PN_GROUP", "Location": "LOCATION", "Chapter": "CHAPTER"},
+            "export": {"sag_tik_menu": ["Download as", "Download", "İndir", "Indir"],
+                       "veri_secenegi": ["Data", "Veri"],
+                       "onay_butonu": ["Export", "Dışa aktar", "Disa aktar", "Apply", "Uygula"]},
+        },
     },
     "cikti_klasoru": "Raporlar",
     # Sozlesme Arama sekmesi (PDF anlasmalar tamamen yerelde indekslenir)
@@ -123,7 +136,7 @@ def load_config(path: str | Path | None = None) -> dict:
             cfg["qlik"]["export_yontemi"] = pref["export_yontemi"]
         if pref.get("anlasma_klasor"):
             cfg.setdefault("anlasma", {})["klasor"] = pref["anlasma_klasor"]
-    for sec in ("fa_hareket", "fa_listesi", "envanter"):
+    for sec in ("fa_hareket", "fa_listesi", "envanter", "envanter_arama"):
         cfg["qlik"][sec]["_bolum"] = sec
     out_dir = Path(cfg["cikti_klasoru"])
     cfg["cikti_klasoru"] = str(out_dir if out_dir.is_absolute() else ROOT / out_dir)

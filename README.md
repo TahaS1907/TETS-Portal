@@ -7,6 +7,7 @@ Kullanıcı Qlik Sense şifresini girer, uygulama portalı kendisi açar ve iste
 |---|---|
 | **FA Takip** | PN / SN / GRB / FA No girilir, sistem FA döngüsünü hareket geçmişi üzerinden takip eder ve FA'in **hangi parçaya** atanması gerektiğini (ya da silinmesi/güncellenmesi gerektiğini) gerekçesiyle birlikte bulur. Tekli veya toplu (Excel listesi) çalışır. |
 | **Envanter Takip** | Teknik Envanter Takibi > Null Veri Düzenleme Raporu'nda durum = false seçer, Excel'e indirir. "Tamamı" veya "Sadece Notes boş olanlar". |
+| **Envanter Arama** | Teknik Envanter Takip Portalı > FIXED ASSET DETAIL tablosunda PN, Condition, PID Category, FA No, GL Company, True/False, PN Group, Location, Chapter kutularına göre filtreler (boş kutular atlanır, virgülle çoklu değer), Excel'i indirir ve şartları sağlayan adet sayısını portalda gösterir. Ayrı tarayıcı sekmesinde çalışır. |
 | **Sözleşme Arama** | Anlaşma klasörünü (PDF ve Word .docx/.doc) tarar (tamamen yerelde), maddelere böler, kategoriler. Yazdıkça arar: Türkçe karakter/büyük-küçük harf farkı yok, ekli haller, `"birebir ifade"`, `-hariç`, parça no (`325-035-002-0`) olduğu gibi, istenirse eş anlamlılar (fesih ≈ termination). Seçilen madde vurgulu gösterilir, PDF ilgili sayfadan açılır. Ayrıntı: `anlasma_arama/README.md`. |
 | **Ayarlar** | config.yaml, kalibrasyon (Qlik sayfasını Playwright Inspector ile açar), örnek veriyle deneme. |
 

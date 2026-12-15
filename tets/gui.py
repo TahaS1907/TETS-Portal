@@ -97,6 +97,7 @@ class App(tk.Tk):
         self._fa_tab(nb)
         self.status = tk.StringVar(value="Hazir")
         self._env_tab(nb)
+        self._env_search_tab(nb)
         from .anlasma_tab import AnlasmaTab
         nb.add(AnlasmaTab(nb, self.cfg, self.status), text="  Sözleşme Arama  ")
         self._settings_tab(nb)
@@ -200,6 +201,60 @@ class App(tk.Tk):
         ttk.Radiobutton(tab, text="NOTES = NULL olanlar (onerilen)", variable=self.env_null, value=True).pack(anchor="w", pady=(10, 0))
         ttk.Radiobutton(tab, text="NOTES filtresi olmadan", variable=self.env_null, value=False).pack(anchor="w")
         ttk.Button(tab, text="Raporu indir", style="Accent.TButton", command=self._run_env).pack(anchor="w", pady=10)
+
+    # ------------------------------------------------------------------ Envanter Arama
+    LEFT_FIELDS = ["PN", "Condition", "PID Category", "FA No"]
+    RIGHT_FIELDS = ["GL Company", "True / False", "PN Group", "Location", "Chapter"]
+
+    def _env_search_tab(self, nb):
+        tab = ttk.Frame(nb, padding=12)
+        nb.add(tab, text="  Envanter Arama  ")
+        ttk.Label(tab, text="Teknik Envanter Takip Portali > FIXED ASSET DETAIL\n"
+                            "Kutular bos birakilabilir; birden fazla deger icin virgul kullanin (orn. ROT, EXP). "
+                            "Tarayicida ayri sekmede filtrelenir, Excel indirilir.").pack(anchor="w")
+        box = ttk.LabelFrame(tab, text="Arama alanlari", padding=10)
+        box.pack(anchor="w", pady=10)
+        self.esv: dict[str, tk.StringVar] = {}
+        for col, names in ((0, self.LEFT_FIELDS), (2, self.RIGHT_FIELDS)):
+            for row, name in enumerate(names):
+                ttk.Label(box, text=name).grid(row=row, column=col, sticky="w", padx=(0 if col == 0 else 30, 6), pady=3)
+                v = tk.StringVar()
+                e = ttk.Entry(box, textvariable=v, width=28)
+                e.grid(row=row, column=col + 1, sticky="w", pady=3)
+                e.bind("<Return>", lambda _e: self._run_env_search())
+                self.esv[name] = v
+        btns = ttk.Frame(tab)
+        btns.pack(anchor="w")
+        self.btn_es = ttk.Button(btns, text="Ara ve Excel indir", style="Accent.TButton", command=self._run_env_search)
+        self.btn_es.pack(side="left")
+        ttk.Button(btns, text="Temizle", command=lambda: [v.set("") for v in self.esv.values()]).pack(side="left", padx=6)
+        ttk.Button(btns, text="Excel'i ac", command=lambda: self.es_last and open_path(self.es_last)).pack(side="left")
+        self.es_last = None
+        self.es_count = tk.StringVar(value="")
+        self.es_detail = tk.StringVar(value="")
+        ttk.Label(tab, textvariable=self.es_count, font=("Segoe UI", 22, "bold"), foreground=RED).pack(anchor="w", pady=(16, 0))
+        ttk.Label(tab, textvariable=self.es_detail, foreground="#555").pack(anchor="w")
+
+    def _run_env_search(self):
+        crit = {k: v.get().strip() for k, v in self.esv.items()}
+        if not any(crit.values()):
+            messagebox.showwarning("Envanter Arama", "En az bir arama kutusunu doldurun.")
+            return
+        snap = self._snapshot()
+        self._busy("Envanter aranıyor...")
+        self.btn_es.state(["disabled"])
+        self.es_count.set("Aranıyor...")
+        self.es_detail.set("")
+
+        def job(w):
+            from .envanter_arama import run_envanter_arama
+            try:
+                path, info = run_envanter_arama(self.cfg, self._ensure_session(w, snap), crit, self._log)
+                self.ui_q.put(("envarama", (path, info, crit)))
+            except Exception:
+                self.ui_q.put(("envarama", (None, None, crit)))
+                raise
+        self.worker.submit(job)
 
     def _settings_tab(self, nb):
         tab = ttk.Frame(nb, padding=12)
@@ -431,6 +486,23 @@ class App(tk.Tk):
                         self.out.insert("end", r.text() + "\n" + "-" * 100 + "\n")
                     self.status.set(f"{len(results)} FA islendi | rapor: {Path(self.last_report).name}")
                     open_path(self.last_report)
+                elif kind == "envarama":
+                    path, info, crit = data
+                    self.btn_es.state(["!disabled"])
+                    if path is None:
+                        self.es_count.set("Arama tamamlanamadi")
+                    else:
+                        self.es_last = path
+                        self.es_count.set(f"{info['adet']:,} adet".replace(",", "."))
+                        dolu = ", ".join(f"{k}: {v}" for k, v in crit.items() if v)
+                        ek = []
+                        if "fa" in info:
+                            ek.append(f"{info['fa']} farkli FA No")
+                        if "parca_sn" in info:
+                            ek.append(f"{info['parca_sn']} farkli PID SN")
+                        self.es_detail.set(f"Sartlar: {dolu}" + (" | " + ", ".join(ek) if ek else "")
+                                           + f"\nExcel: {Path(path).name}")
+                        self.status.set(f"Envanter arama: {info['adet']} kayit")
                 elif kind == "file":
                     self.last_report = data
                     self.status.set(f"Kaydedildi: {data}")
