@@ -803,7 +803,9 @@ def explain(r: "FAResult") -> str:
                 L.append(f"      {_p(g)} - {g.get('description', '')}, {_d(g['date'])} tarihinde "
                          f"{_place(g, False)} sökülmüş.")
                 L.append(f"      Neden: {', '.join(r.suggestion.reasons)}")
-                L.append(f"    → SON YORUM: {_p(g)} atanabilir. Pozisyon eşleşmediği için atamadan önce kontrol edin.")
+                L.append(f"    → SON YORUM: {_p(g)} atanabilir. " + (
+                    "Pozisyonu da benzer; yine de atamadan önce kontrol edin." if r.suggestion.pos_ok
+                    else "Pozisyondan bağımsız bir öneri; atamadan önce kontrol edin."))
             else:
                 genis = bool(r.query.get("genis_benzer"))
                 L.append("    → Benzer parça (PN/açıklama, pozisyondan bağımsız) " +
