@@ -26,7 +26,7 @@ class DataSource(ABC):
     def nha_events(self, nha_pn: str, nha_sn: str, start: datetime, end: datetime) -> pd.DataFrame:
         """Ust assy (NHA) uzerindeki takma/sokme hareketleri."""
 
-    def query_levels(self, inst: dict) -> list[dict]:
+    def query_levels(self, inst: dict, genis: bool = False) -> list[dict]:
         """Ucak sorgusu icin daraltma seviyeleri. Yerel veride tek seviye yeter."""
         return [{}]
 

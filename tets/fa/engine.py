@@ -52,7 +52,8 @@ SCENARIO_TEXT = {
 }
 
 _EV_FIELDS = ["date", "tx_type", "tx_raw", "pn", "sn", "grb", "description", "pn_group", "aircraft",
-              "position", "nha_pn", "nha_sn", "wo", "task_card", "location", "new_pn", "new_sn"]
+              "position", "nha_pn", "nha_sn", "wo", "task_card", "location", "new_pn", "new_sn",
+              "modified_date"]
 
 
 def ev(row) -> dict:
@@ -298,7 +299,7 @@ class FAEngine:
             rem_t, ins_t = AC_REMOVE, AC_INSTALL
             # Insan gibi: once "ucak + ayni PN", bulamazsa "ucak + PN grubu", en son sadece ucak filtrelenir.
             res = None
-            for hint in self.src.query_levels(inst):
+            for hint in self.src.query_levels(inst, genis=getattr(self, "genis_benzer", False)):
                 evs = self.src.aircraft_events(inst["aircraft"], d - win, d + win, **hint)
                 res = self._match(inst, used, evs, rem_t, ins_t, engine, win_days, set(flags))
                 if res[0] is not None:
@@ -387,7 +388,7 @@ class FAEngine:
         else:
             evs, rem_t = self.src.aircraft_events(inst["aircraft"], d - win, d + win, **hint), AC_REMOVE
         evs = [ev(r) for _, r in evs.iterrows()] if evs is not None and len(evs) else []
-        best = None
+        cands: list[Candidate] = []
         for r in evs:
             if r["tx_type"] != rem_t or uid(r) in used or (r["pn_k"] == inst["pn_k"] and r["sn_k"] == inst["sn_k"]):
                 continue
@@ -418,9 +419,21 @@ class FAEngine:
             if inst.get("position") and r.get("position"):
                 reasons.append(f"pozisyon farklı olabilir ({r['position']})")
             reasons.append(f"{days:.0f} gün fark")
-            if best is None or score > best.score:
-                best = Candidate(r, min(score, 79.0), reasons, {2})   # en fazla %79: kesin eslesme degil
-        return best if best and best.score >= 40 else None
+            cands.append(Candidate(r, min(score, 79.0), reasons, {2}))   # en fazla %79: kesin eslesme degil
+        # Yeterince benzer olanlar arasindan EN YENI (modified date, yoksa hareket tarihi) secilir
+        ok = [c for c in cands if c.score >= 40]
+        if not ok:
+            return None
+
+        def newest(c):
+            m = c.event.get("modified_date")
+            m = c.event["date"] if m is None or pd.isna(m) else m
+            return (m, c.score)
+        best = max(ok, key=newest)
+        m = best.event.get("modified_date")
+        if m is not None and not pd.isna(m):
+            best.reasons.append(f"yeniden eskiye bakıldı (modified {m:%d.%m.%Y})")
+        return best
 
     # ------------------------------------------------------------------ durum
     @staticmethod

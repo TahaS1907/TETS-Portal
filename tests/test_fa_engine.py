@@ -239,3 +239,45 @@ def test_sadece_ucak_aramasi_ikinci_butonla(engine):
 def test_yakin_parca_yoksa_yine_fa_silinmeli(engine):
     r = engine.trace("EO-5566", "E1")
     assert r.status == "FA_SIL" and "bulunamadı" in r.text()
+
+
+class _KayitliKaynak:
+    """Ucak sorgularini kaydeden, Qlik'teki gibi daraltma seviyeleri kullanan sahte kaynak."""
+    def __init__(self, inner):
+        self.inner, self.ucak_sorgulari = inner, []
+
+    def __getattr__(self, n):
+        return getattr(self.inner, n)
+
+    def query_levels(self, inst, genis=False):
+        from tets.sources.qlik_source import QlikSource
+        return QlikSource.query_levels(None, inst, genis)
+
+    def aircraft_events(self, ac, start, end, **hint):
+        self.ucak_sorgulari.append({k: v for k, v in hint.items() if v})
+        return self.inner.aircraft_events(ac, start, end, **hint)
+
+
+def test_fa_bul_duz_ucak_sorgusu_yapmaz(files):
+    src = _KayitliKaynak(ExcelSource(files[0]))
+    eng = FAEngine(src, load_config())
+    for pn, sn in [("7200-2", "V1"), ("7100-2", "U1"), ("3214-01", "A100"), ("EO-5566", "E1")]:
+        eng.trace(pn, sn)
+    assert src.ucak_sorgulari and all(src.ucak_sorgulari), src.ucak_sorgulari   # hepsinde ek filtre var
+    src.ucak_sorgulari.clear()
+    eng.trace("7200-2", "V1", genis_benzer=True)
+    assert {} in src.ucak_sorgulari                                               # sadece ikinci buton
+
+
+def test_benzer_aramada_en_yeni_modified_date_secilir(tmp_path):
+    from tests.sample_data import COLS, R
+    rows = [R("01.06.2026", "AC REMOVE", "8100-1", "M1", "", "PUMP HYD", "", "TC-JHM", "LH", wo="W50"),
+            R("05.06.2026", "AC REMOVE", "8100-1", "M2", "", "PUMP HYD", "", "TC-JHM", "RH", wo="W50"),
+            R("09.06.2026", "AC INSTALL", "8100-2", "M9", "", "PUMP HYD", "", "TC-JHM", "CTR", wo="W50")]
+    df = pd.DataFrame(rows, columns=COLS)
+    df["MODIFIED_DATE"] = ["20.06.2026", "10.06.2026", "09.06.2026"]   # M1 en son guncellenen
+    p = tmp_path / "h.xlsx"
+    df.to_excel(p, index=False)
+    r = FAEngine(ExcelSource(p), load_config()).trace("8100-2", "M9")
+    assert r.status == "ATANABILIR" and r.final["sn"] == "M1"           # M2 daha yakin tarihli ama daha eski
+    assert "yeniden eskiye" in r.text()

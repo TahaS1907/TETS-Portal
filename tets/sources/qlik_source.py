@@ -870,11 +870,14 @@ class QlikSource(DataSource):
             subset=["date", "tx_raw", "pn_k", "sn_k", "aircraft_k", "position", "wo_k"])
         return df.sort_values(["date", "seq"]).reset_index(drop=True)
 
-    def query_levels(self, inst):
+    def query_levels(self, inst, genis: bool = False):
+        """Ucakta sokulen arama sirasi: ucak + ayni PN, ucak + PN grubu. Sadece ucakla (filtresiz) sorgu
+        yalnizca 'FA'i Bul + ucakta benzer ara' (genis) ile yapilir."""
         levels = [{"pn": inst.get("pn", "")}]
         if inst.get("pn_group"):
             levels.append({"pn_group": inst["pn_group"]})
-        levels.append({})
+        if genis:
+            levels.append({})
         return levels
 
     def aircraft_events(self, aircraft, start, end, **hint):

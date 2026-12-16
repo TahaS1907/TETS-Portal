@@ -14,7 +14,7 @@ from .normalize import clean
 
 CANONICAL = [
     "date", "tx_type", "pn", "sn", "grb", "description", "pn_group", "aircraft",
-    "position", "nla_position", "nha_pn", "nha_sn", "wo", "task_card", "location", "new_pn", "new_sn", "fa_no",
+    "position", "nla_position", "nha_pn", "nha_sn", "wo", "task_card", "location", "new_pn", "new_sn", "fa_no", "modified_date",
 ]
 
 ALIASES: dict[str, list[str]] = {
@@ -41,6 +41,9 @@ ALIASES: dict[str, list[str]] = {
                "HIGHERASSYSN"],
     "wo": ["WO", "WORKORDER", "WORKORDERNO", "ISEMRI", "ISEMRINO", "WP", "WORKPACKAGE", "TASK",
            "TASKNO", "EVENTNO"],
+    "modified_date": ["MODIFIEDDATE", "LASTMODIFIEDDATE", "LASTMODIFIED", "MODIFIED", "UPDATEDDATE",
+                      "UPDATEDATE", "LASTUPDATEDATE", "FAMODIFIEDDATE", "PDMODIFIEDDATE", "DEGISTIRMETARIHI",
+                      "GUNCELLEMETARIHI"],
     "task_card": ["TASKCARD", "TASKCARDNO", "TASKCARDNUMBER", "GOREVKARTI", "GOREVKARTINO"],
     "location": ["LOCATION", "LOKASYON", "STORE", "DEPO", "STATION", "ISTASYON", "WAREHOUSE"],
     "new_pn": ["NEWPN", "YENIPN", "TOPN", "PNTO", "NEWPARTNO"],
@@ -94,10 +97,12 @@ def normalize_frame(df: pd.DataFrame, overrides: dict | None = None, source: str
         out[canon] = df[mapping[canon]] if canon in mapping else ""
     raw_date = out["date"]
     out["date"] = pd.to_datetime(raw_date, errors="coerce", dayfirst=True)
+    out["modified_date"] = pd.to_datetime(out["modified_date"], errors="coerce", dayfirst=True) \
+        if "modified_date" in mapping else out["date"]
     out["tx_raw"] = out["tx_type"].map(clean)
     out["tx_type"] = out["tx_type"].map(tx_type)
     for c in CANONICAL:
-        if c not in ("date", "tx_type"):
+        if c not in ("date", "tx_type", "modified_date"):
             out[c] = out[c].map(clean)
     for c in ("pn", "sn", "grb", "aircraft", "nha_pn", "nha_sn", "wo", "task_card", "new_pn", "new_sn"):
         out[c + "_k"] = out[c].map(key)
