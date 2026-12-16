@@ -93,6 +93,7 @@ class Candidate:
     score: float
     reasons: list[str]
     flags: set[int] = field(default_factory=set)
+    pos_ok: bool = False
 
 
 @dataclass
@@ -416,20 +417,38 @@ class FAEngine:
                 continue
             days = abs((r["date"] - d).total_seconds()) / 86400
             score = 100 * (0.55 * ident + 0.35 * desc + 0.10 * max(0.0, 1 - days / (win_days + 1)))
-            if inst.get("position") and r.get("position"):
-                reasons.append(f"pozisyon farklı olabilir ({r['position']})")
+            pos_sim, side_c, num_c = position_compare(inst.get("position", ""), r.get("position", ""))
+            pos_ok = bool(inst.get("position") and r.get("position")) and pos_sim >= 0.7 and not (side_c or num_c)
             reasons.append(f"{days:.0f} gün fark")
-            cands.append(Candidate(r, min(score, 79.0), reasons, {2}))   # en fazla %79: kesin eslesme degil
-        # Yeterince benzer olanlar arasindan EN YENI (modified date, yoksa hareket tarihi) secilir
+            c = Candidate(r, min(score, 79.0), reasons, {2})   # en fazla %79: kesin eslesme degil
+            c.pos_ok = pos_ok
+            cands.append(c)
+        # Siralama: 1) pozisyonu da benzeyen  2) en yeni (modified date, yoksa hareket tarihi)  3) skor.
+        # Toplu sorguda bir parca tek FA'e onerilir: baska FA'e onerilmis parca atlanir, siradaki gelir.
         ok = [c for c in cands if c.score >= 40]
         if not ok:
             return None
 
-        def newest(c):
+        def rank(c):
             m = c.event.get("modified_date")
             m = c.event["date"] if m is None or pd.isna(m) else m
-            return (m, c.score)
-        best = max(ok, key=newest)
+            return (c.pos_ok, m, c.score)
+        ok.sort(key=rank, reverse=True)
+        reserved = getattr(self, "reserved", None) or {}
+        free = [c for c in ok if (c.event["pn_k"], c.event["sn_k"]) not in reserved]
+        if not free:
+            return None
+        best = free[0]
+        taken_pos = [c for c in ok if c.pos_ok and c is not best and (c.event["pn_k"], c.event["sn_k"]) in reserved]
+        if best.pos_ok:
+            best.reasons.append(f"pozisyonu da benzer ({best.event.get('position')})")
+        else:
+            best.reasons.append("pozisyondan bağımsız" + (f" ({best.event.get('position')})" if best.event.get("position") else ""))
+            if taken_pos:
+                t = taken_pos[0].event
+                owner = reserved.get((t["pn_k"], t["sn_k"]), "")
+                best.reasons.append(f"pozisyonu benzeyen aday {part_label(t)} başka bir FA'e önerildi"
+                                    + (f" ({owner})" if owner else ""))
         m = best.event.get("modified_date")
         if m is not None and not pd.isna(m):
             best.reasons.append(f"yeniden eskiye bakıldı (modified {m:%d.%m.%Y})")
@@ -581,6 +600,9 @@ class FAEngine:
                 # Ikinci tarama: pozisyona bakmadan, PN'i / aciklamasi yakin sokulen parca var mi?
                 sug = self.loose_candidate(inst, used, genis=getattr(self, "genis_benzer", False))
                 if sug is not None:
+                    if getattr(self, "reserved", None) is not None:   # toplu sorgu: bu parca artik bu FA'in
+                        self.reserved[(sug.event["pn_k"], sug.event["sn_k"])] = \
+                            f"FA {res.query.get('fa_no')}" if res.query.get("fa_no") else part_label(res.query)
                     res.suggestion = sug
                     res.status = "ATANABILIR"
                     res.final = sug.event
@@ -588,7 +610,7 @@ class FAEngine:
                     res.confidence = min(res.confidence, sug.score)
                     res.message = (f"Kesin karsilik bulunamadi; pozisyona bakilmadan yapilan aramada "
                                    f"{part_label(sug.event)} ({', '.join(sug.reasons)}) bulundu: atanabilir.")
-                    res.warnings.append("Bu oneri pozisyon eslesmesi olmadan yapildi; atamadan once kontrol edin.")
+                    res.warnings.append("Bu oneri kesin eslesme degildir; atamadan once kontrol edin.")
                 return res
             r = best.event
             used.add(uid(r))

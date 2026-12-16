@@ -32,6 +32,7 @@ def open_source(cfg: dict, mode: str, excel_paths=None, fa_list_path=None,
 def run_batch(source: DataSource, cfg: dict, fa_list_path, log=None, progress=None) -> tuple[list[FAResult], Path]:
     items = load_fa_list(fa_list_path)
     engine = FAEngine(source, cfg, log)
+    engine.reserved = {}   # toplu sorgu: bir parca tek FA'e "atanabilir" olarak onerilir
     results = []
     for n, r in enumerate(items.itertuples(), 1):
         if progress:

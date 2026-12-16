@@ -281,3 +281,31 @@ def test_benzer_aramada_en_yeni_modified_date_secilir(tmp_path):
     r = FAEngine(ExcelSource(p), load_config()).trace("8100-2", "M9")
     assert r.status == "ATANABILIR" and r.final["sn"] == "M1"           # M2 daha yakin tarihli ama daha eski
     assert "yeniden eskiye" in r.text()
+
+
+def test_toplu_sorguda_bir_parca_tek_fa_ye_onerilir(tmp_path):
+    """Ayni PN'den 3 FA, 3 benzer sokulen parca: her FA'e farkli parca; once pozisyonu benzeyen."""
+    from tests.sample_data import COLS, R
+    from tets.fa.runner import run_batch
+    rows = [
+        R("01.07.2026", "AC REMOVE", "AFUT000200A0002", "X1", "", "FAUCET MODULE ASSY", "", "TC-LLZ", "4F-1L", wo="W60"),
+        R("02.07.2026", "AC REMOVE", "AFUT000200A0002", "X2", "", "FAUCET MODULE ASSY", "", "TC-LLZ", "8B-3R", wo="W60"),
+        R("01.07.2026", "AC REMOVE", "AFUT000200A0002", "X3", "", "FAUCET MODULE ASSY", "", "TC-LLZ", "8C-4R", wo="W60"),
+        R("12.07.2026", "AC INSTALL", "AFUT000200A0004", "D1", "", "FAUCET MODULE ASSY", "", "TC-LLZ", "4F-1L", wo="W60"),
+        R("12.07.2026", "AC INSTALL", "AFUT000200A0004", "D2", "", "FAUCET MODULE ASSY", "", "TC-LLZ", "4F-2L", wo="W60"),
+        R("12.07.2026", "AC INSTALL", "AFUT000200A0004", "D3", "", "FAUCET MODULE ASSY", "", "TC-LLZ", "5A-1R", wo="W60"),
+    ]
+    h = tmp_path / "h.xlsx"
+    pd.DataFrame(rows, columns=COLS).to_excel(h, index=False)
+    lst = tmp_path / "l.xlsx"
+    pd.DataFrame({"FA No": ["F1", "F2", "F3"], "PN": ["AFUT000200A0004"] * 3, "SN": ["D1", "D2", "D3"]}).to_excel(lst, index=False)
+    cfg = {**load_config(), "cikti_klasoru": str(tmp_path)}
+    results, _ = run_batch(ExcelSource(h), cfg, lst)
+    assert [r.status for r in results] == ["ATANABILIR"] * 3
+    sns = [r.final["sn"] for r in results]
+    assert sns[0] == "X1" and len(set(sns)) == 3                       # once pozisyonu benzeyen, sonra digerleri
+    t2 = results[1].text()
+    assert "pozisyondan bağımsız" in t2 and "başka bir FA'e önerildi (FA F1)" in t2
+    assert "pozisyonu da benzer" in results[0].text()
+    # tekli sorguda rezervasyon yok: ayni parca tekrar onerilebilir
+    assert FAEngine(ExcelSource(h), load_config()).trace("AFUT000200A0004", "D2").final["sn"] == "X1"
