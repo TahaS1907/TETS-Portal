@@ -393,7 +393,12 @@ class QlikSession:
                      adim=res["hInfo"]["adim"],
                      yol={"dogal": "kaydirma alaniyla", "cubuk": "alttaki kaydirma cubugu suruklenerek",
                           "tekerlek": "fare tekerlegiyle"}.get(res["hInfo"].get("yol"), ""))
-                    if res.get("hscroll") else " (saga kaydirma olmadi)"))
+                    if res.get("hscroll") else " (saga kaydirma olmadi)")
+                 + (" (asagi kaydirildi: {adim} adim, {yol})".format(
+                     adim=res["vInfo"]["adim"],
+                     yol={"dogal": "kaydirma alaniyla", "cubuk": "sagdaki kaydirma cubugu suruklenerek",
+                          "tekerlek": "fare tekerlegiyle"}.get(res["vInfo"].get("yol"), ""))
+                    if res.get("vInfo", {}).get("adim") else ""))
         self.last_screen_info = res.get("hInfo")
         if res.get("truncated"):
             self.log("  UYARI: ekrandan okunan satir limiti doldu")
@@ -559,28 +564,84 @@ class QlikSession:
             page.wait_for_timeout(wait)
             return added
 
-        sweep()
-        if info.get("hasV"):
-            stable = 0
-            while stable < 3:
-                moved = js("vstep")
-                page.wait_for_timeout(wait)
-                n = sweep()
-                stable = 0 if n else stable + 1
-                if not moved:
-                    break
+        # ---- asagi kaydirma: dogal alan > sagdaki kaydirma cubugunu surukleme > fare tekerlegi
+        dy = max(80, int(box["height"] * 0.4))
+        vstate = {"yol": None, "olu": set(), "adim": 0}
+
+        def drag_vbar(direction: int) -> bool:
+            bar = js("vbar")
+            if not bar:
+                return False
+            th = bar["thumb"] or {"x": bar["track"]["x"], "y": bar["track"]["y"],
+                                  "w": bar["track"]["w"], "h": max(20, bar["track"]["h"] * 0.1)}
+            x0, y0 = th["x"] + th["w"] / 2, th["y"] + th["h"] / 2
+            # asagi: cubugu kendi boyunun %50'si kadar cek (gorunen alanin yarisi: satir atlanmaz); yukari: en basa
+            y1 = y0 + max(8, th["h"] * 0.5) if direction > 0 else bar["track"]["y"] - 50
+            page.mouse.move(x0, y0)
+            page.mouse.down()
+            page.mouse.move(x0, y1, steps=8)
+            page.mouse.up()
+            return True
+
+        def vmove(yol: str) -> bool:
+            if yol == "dogal":
+                return js("vstep")
+            if yol == "cubuk":
+                return drag_vbar(+1)
+            mouse_to_table()
+            page.mouse.wheel(0, dy)
+            return True
+
+        def vback(yol: str):
             js("vreset")
+            if yol == "cubuk":
+                drag_vbar(-1)
+            elif yol == "tekerlek":
+                mouse_to_table()
+                for _ in range(vstate["adim"] + 3):
+                    page.mouse.wheel(0, -dy)
+
+        def scroll_down_all():
+            js("vinit")
+            for _ in range(2000):
+                order = [vstate["yol"]] if vstate["yol"] else [y for y in ("dogal", "cubuk", "tekerlek")
+                                                               if y not in vstate["olu"]]
+                moved = False
+                for yol in order:
+                    if not vmove(yol):
+                        if not vstate["yol"]:
+                            vstate["olu"].add(yol)
+                        continue
+                    page.wait_for_timeout(wait)
+                    r = js("valign")            # onceki ekranla karsilastir: kac satir kaydi?
+                    if r["shift"] > 0:
+                        vstate["yol"] = yol
+                        moved = True
+                        break
+                    if not vstate["yol"]:
+                        vstate["olu"].add(yol)  # bu yol tabloyu asagi kaydirmiyor
+                if not moved:
+                    break                       # en alta gelindi (ya da kaydirilacak satir yok)
+                vstate["adim"] += 1
+                sweep()
+
+        sweep()
+        scroll_down_all()
+        if vstate["yol"]:
+            vback(vstate["yol"])
         for _ in range(500):                  # sayfalamali tablolar
             if not js("next"):
                 break
             page.wait_for_timeout(wait + 200)
             if not sweep():
                 break
+            scroll_down_all()
         res = js("result")
         res["hInfo"] = {"adim": steps_total["n"], "yol": steps_total["yol"],
                         "genislik": res.get("hInfo", {}).get("genislik", 0),
                         "gorunen": int(box["width"])}
         res["hscroll"] = steps_total["n"] > 0
+        res["vInfo"] = {"adim": vstate["adim"], "yol": vstate["yol"]}
         return res
 
     def _wait_table(self, oid: str, limit_sn: int | None = None) -> str:

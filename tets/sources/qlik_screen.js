@@ -133,11 +133,12 @@ async ({ action, oid, tableSel, maxRows, waitMs, knownHeaders }) => {
     return heads.find((h) => Math.abs(h.left - c.r.left) <= 30) || null;
   };
 
-  const snapshot = () => {
-    let added = 0;
-    const hx = hS ? hS.scrollLeft : 0;
-    const vy = vS ? vS.scrollTop : 0;
-    const baseTop = (vS || root).getBoundingClientRect().top;
+  // Gorunen satirlar (ustten alta sirali). Satirlar ekrandaki SIRALARIYLA numaralanir; asagi kaydirinca
+  // onceki ekranla karsilastirilip kac satir kayildigi bulunur (vbase). Boylece tablo kendi kaydirma
+  // mekanizmasini kullansa da (satirlar ayni yerde durup icerik degisse de) satir atlanmaz/tekrarlanmaz.
+  let vbase = 0;
+  let lastSigs = null;
+  const readLines = () => {
     let res = null;
     if (mode !== "goz") {
       res = structural();
@@ -148,13 +149,36 @@ async ({ action, oid, tableSel, maxRows, waitMs, knownHeaders }) => {
       res = byEye();
       if (res.heads.length && !mode) mode = "goz";
     }
-    const { heads, lines } = res;
+    res.lines.sort((a, b) => a.top - b.top);
+    return res;
+  };
+  const lineSig = (ln) =>
+    ln.cells.slice().sort((a, b) => a.r.left - b.r.left).map((c) => txt(c.el)).join("\u0001");
+  const align = (prev, cur) => {
+    if (!prev || !prev.length || !cur.length) return { shift: 0, overlap: 0 };
+    if (prev.join("\u0002") === cur.join("\u0002")) return { shift: 0, overlap: cur.length };
+    let best = null;
+    for (let s = 1; s < prev.length; s++) {
+      const n = Math.min(prev.length - s, cur.length);
+      let ok = 0;
+      for (let j = 0; j < n; j++) if (prev[s + j] === cur[j]) ok++;
+      if (n > 0 && ok === n) return { shift: s, overlap: n };          // birebir ortusme
+      if (n > 0 && ok / n >= 0.7 && (!best || ok / n > best.r)) best = { shift: s, overlap: ok, r: ok / n };
+    }
+    if (best) return { shift: best.shift, overlap: best.overlap };
+    return { shift: prev.length, overlap: 0 };   // ortak satir yok: tam bir ekran kaydi varsay
+  };
+
+  const snapshot = () => {
+    let added = 0;
+    const hx = hS ? hS.scrollLeft : 0;
+    const { heads, lines } = readLines();
     for (const h of heads) if (!headerPos.has(h.text)) headerPos.set(h.text, h.left + hx);
-    for (const ln of lines) {
-      const key = page + ":" + (ln.ri !== null && ln.ri !== undefined ? "r" + ln.ri : "y" + Math.round(ln.top - baseTop + vy));
+    lines.forEach((ln, idx) => {
+      const key = page + ":" + (ln.ri !== null && ln.ri !== undefined ? "r" + ln.ri : "c" + (vbase + idx));
       let row = rows.get(key);
       if (!row) {
-        if (rows.size >= maxRows) continue;
+        if (rows.size >= maxRows) return;
         row = new Map();
         rows.set(key, row);
         added++;
@@ -164,7 +188,7 @@ async ({ action, oid, tableSel, maxRows, waitMs, knownHeaders }) => {
         // hucre henuz yuklenmeden bos okunduysa sonraki gorunuste gercek degerle guncellenir
         if (h && (!row.has(h.text) || row.get(h.text) === "")) row.set(h.text, txt(c.el));
       }
-    }
+    });
     return added;
   };
 
@@ -233,12 +257,48 @@ async ({ action, oid, tableSel, maxRows, waitMs, knownHeaders }) => {
       return vS.scrollTop > before;
     },
     vreset: () => { if (vS) vS.scrollTop = 0; return true; },
+    // asagi kaydirmadan once/sonra: gorunen satirlari onceki ekranla hizala
+    vinit: () => { lastSigs = readLines().lines.map(lineSig); return lastSigs.length; },
+    valign: () => {
+      const cur = readLines().lines.map(lineSig);
+      const r = align(lastSigs, cur);
+      if (r.shift > 0) { vbase += r.shift; lastSigs = cur; }
+      return r;
+    },
+    // Tablonun sagindaki dikey kaydirma cubugu: cubuk + tutulacak parca
+    vbar: () => {
+      const tb = root.getBoundingClientRect();
+      const inArea = (r) => r.bottom > tb.top && r.top < tb.bottom && r.left >= tb.left - 5 && r.right <= tb.right + 40;
+      const tracks = [...document.querySelectorAll("*")].filter((e) => {
+        const r = e.getBoundingClientRect();
+        if (!(r.height >= tb.height * 0.3 && r.width >= 3 && r.width <= 26 && inArea(r))) return false;
+        const cls = (e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className) || "";
+        return /scroll|track|rail|bar/i.test(cls) || e.getAttribute("role") === "scrollbar";
+      });
+      let best = null;
+      for (const t of tracks) {
+        const tr = t.getBoundingClientRect();
+        const kids = [...t.querySelectorAll("*")].map((k) => [k, k.getBoundingClientRect()])
+          .filter(([k, r]) => r.height >= 12 && r.height < tr.height - 4 && Math.abs(r.width - tr.width) <= 8 && r.width >= 3);
+        kids.sort((a, b) => b[1].height - a[1].height);
+        const score = (kids.length ? 1e6 : 0) + tr.height + tr.left;   // en sagdaki, en uzun
+        if (!best || score > best.score) best = { el: t, thEl: kids.length ? kids[0][0] : null, score };
+      }
+      if (!best) return null;
+      best.el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const tr = best.el.getBoundingClientRect();
+      const th = best.thEl ? best.thEl.getBoundingClientRect() : null;
+      return { track: { x: tr.left, y: tr.top, w: tr.width, h: tr.height },
+               thumb: th ? { x: th.left, y: th.top, w: th.width, h: th.height } : null };
+    },
     next: () => {
       const next = root.querySelector(
         "button[aria-label*='Next' i], button[title*='Next' i], button[aria-label*='Sonraki' i], button[title*='Sonraki' i]");
       if (!next || next.disabled || next.getAttribute("aria-disabled") === "true") return false;
       next.click();
       page++;
+      vbase = 0;
+      lastSigs = null;
       return true;
     },
     result: () => {
