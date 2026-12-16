@@ -177,6 +177,10 @@ class App(tk.Tk):
         btns.grid(row=1, column=len(labels), padx=8)
         self.btn_find = ttk.Button(btns, text="FA'i Bul", style="Accent.TButton", command=self._run_single)
         self.btn_find.pack(side="left", padx=2)
+        # Kesin karsilik yoksa benzer parca normalde ayni WO / task card'da aranir; bu buton ucagin tamaminda da arar
+        self.btn_wide = ttk.Button(btns, text="FA'i Bul + uçakta benzer ara",
+                                   command=lambda: self._run_single(genis=True))
+        self.btn_wide.pack(side="left", padx=2)
         self.btn_batch = ttk.Button(btns, text="Toplu (Excel listesi)...", command=self._run_batch)
         self.btn_batch.pack(side="left", padx=2)
         ttk.Button(btns, text="Son raporu ac", command=self._open_report).pack(side="left", padx=2)
@@ -342,9 +346,10 @@ class App(tk.Tk):
         self.status.set(text)
         self.progress.start(12)
         self.btn_find.state(["disabled"])
+        self.btn_wide.state(["disabled"])
         self.btn_batch.state(["disabled"])
 
-    def _run_single(self):
+    def _run_single(self, genis: bool = False):
         vals = {k: v.get().strip() for k, v in self.v.items()}
         if not ((vals["pn"] and vals["sn"]) or vals["grb"] or vals["fa"]):
             messagebox.showwarning("Eksik bilgi", "PN + SN, GRB veya FA No girin.")
@@ -358,7 +363,8 @@ class App(tk.Tk):
             from .fa.report import write_report
             src = self._ensure_source(w, snap)
             fa_date = pd.to_datetime(vals["tarih"], dayfirst=True, errors="coerce") if vals["tarih"] else None
-            res = FAEngine(src, self.cfg, self._log).trace(vals["pn"], vals["sn"], vals["grb"], vals["fa"], fa_date)
+            res = FAEngine(src, self.cfg, self._log).trace(vals["pn"], vals["sn"], vals["grb"], vals["fa"], fa_date,
+                                                           genis_benzer=genis)
             # Tekli sorguda Excel rapor yazilmaz; sonuc sadece ekrandaki aciklamada gorunur.
             # (Istenirse config.yaml > fa > tekli_excel_rapor: true ile geri acilir.)
             path = write_report([res], self.cfg["cikti_klasoru"]) if self.cfg["fa"].get("tekli_excel_rapor") else None
@@ -518,6 +524,7 @@ class App(tk.Tk):
                 elif kind == "idle":
                     self.progress.stop()
                     self.btn_find.state(["!disabled"])
+                    self.btn_wide.state(["!disabled"])
                     self.btn_batch.state(["!disabled"])
                     if self.status.get().endswith("..."):
                         self.status.set("Hazir")

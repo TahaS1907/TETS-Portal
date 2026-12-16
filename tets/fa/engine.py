@@ -52,7 +52,7 @@ SCENARIO_TEXT = {
 }
 
 _EV_FIELDS = ["date", "tx_type", "tx_raw", "pn", "sn", "grb", "description", "pn_group", "aircraft",
-              "position", "nha_pn", "nha_sn", "wo", "location", "new_pn", "new_sn"]
+              "position", "nha_pn", "nha_sn", "wo", "task_card", "location", "new_pn", "new_sn"]
 
 
 def ev(row) -> dict:
@@ -346,24 +346,54 @@ class FAEngine:
             best.reasons.append(f"aynı işte {len(rivals) + 1} parça takılmış, pozisyona göre eşleştirildi")
         return best, mine, flags, note
 
-    def loose_candidate(self, inst: dict, used: set) -> Candidate | None:
-        """Kesin eslesme yoksa: ayni ucakta / ayni ust assy'de, genis tarih araliginda sokulen ve
-        PN'i (ayni, koku ayni, ayni grup) ya da aciklamasi yakin olan parcayi POZISYONA BAKMADAN arar."""
-        win_days = 2 * (self.c["motor_pencere_gun"] if self.is_engine(inst) else self.c["pencere_gun"])
+    def loose_candidate(self, inst: dict, used: set, genis: bool = False) -> Candidate | None:
+        """Kesin eslesme yoksa POZISYONA BAKMADAN, PN'i (ayni / koku ayni / ayni grup / benzer) ya da
+        aciklamasi yakin sokulen parcayi sirayla arar:
+          1) ayni ucak + ayni is emri (WO) + ayni task card
+          2) ayni ucak + ayni is emri (WO)
+          3) sadece ayni ucak  -> yalnizca genis=True ise ('FA'i Bul + ucakta benzer ara' butonu)
+        NHA (ust assy) takmalarinda ayni ust assy icinde ayni sira uygulanir."""
+        nha = inst["tx_type"] == NHA_INSTALL
+        if (nha and not inst["nha_pn_k"]) or (not nha and not inst["aircraft_k"]):
+            return None
+        where_txt = "aynı üst assy" if nha else "aynı uçak"
+        levels = []
+        if inst.get("wo_k") and key(inst.get("task_card", "")):
+            levels.append(("wo_tc", f"{where_txt}, aynı iş emri ve aynı task card"))
+        if inst.get("wo_k"):
+            levels.append(("wo", f"{where_txt} ve aynı iş emri"))
+        if genis:
+            levels.append(("ucak", f"{where_txt}nın tamamında (iş emrinden bağımsız)" if not nha
+                           else "aynı üst assy'nin tamamında (iş emrinden bağımsız)"))
+        for lvl, label in levels:
+            best = self._loose_level(inst, used, lvl)
+            if best is not None:
+                best.reasons.insert(0, label)
+                return best
+        return None
+
+    def _loose_level(self, inst: dict, used: set, lvl: str) -> Candidate | None:
+        normal = self.c["motor_pencere_gun"] if self.is_engine(inst) else self.c["pencere_gun"]
+        win_days = 2 * normal if lvl == "ucak" else max(2 * normal, int(self.c.get("benzer_wo_pencere_gun", 30)))
         win = pd.Timedelta(days=win_days)
         d = inst["date"]
+        hint = {}
+        if lvl in ("wo", "wo_tc"):
+            hint["wo"] = inst["wo"]
+        if lvl == "wo_tc":
+            hint["task_card"] = inst["task_card"]
         if inst["tx_type"] == NHA_INSTALL:
-            if not inst["nha_pn_k"]:
-                return None
             evs, rem_t = self.src.nha_events(inst["nha_pn"], inst["nha_sn"], d - win, d + win), NHA_REMOVE
         else:
-            if not inst["aircraft_k"]:
-                return None
-            evs, rem_t = self.src.aircraft_events(inst["aircraft"], d - win, d + win), AC_REMOVE
+            evs, rem_t = self.src.aircraft_events(inst["aircraft"], d - win, d + win, **hint), AC_REMOVE
         evs = [ev(r) for _, r in evs.iterrows()] if evs is not None and len(evs) else []
         best = None
         for r in evs:
             if r["tx_type"] != rem_t or uid(r) in used or (r["pn_k"] == inst["pn_k"] and r["sn_k"] == inst["sn_k"]):
+                continue
+            if lvl in ("wo", "wo_tc") and r["wo_k"] != inst["wo_k"]:
+                continue
+            if lvl == "wo_tc" and key(r.get("task_card", "")) != key(inst.get("task_card", "")):
                 continue
             reasons, ident = [], 0.0
             if r["pn_k"] == inst["pn_k"]:
@@ -422,8 +452,11 @@ class FAEngine:
         return state, last
 
     # ------------------------------------------------------------------ ana akis
-    def trace(self, pn: str = "", sn: str = "", grb: str = "", fa_no: str = "", fa_date=None) -> FAResult:
-        q = {"pn": pn, "sn": sn, "grb": grb, "fa_no": fa_no, "fa_date": fa_date}
+    def trace(self, pn: str = "", sn: str = "", grb: str = "", fa_no: str = "", fa_date=None,
+              genis_benzer: bool = False) -> FAResult:
+        """genis_benzer=True: kesin karsilik yoksa benzer parca ucagin tamaminda da aranir (ikinci buton)."""
+        self.genis_benzer = genis_benzer
+        q = {"pn": pn, "sn": sn, "grb": grb, "fa_no": fa_no, "fa_date": fa_date, "genis_benzer": genis_benzer}
         res = FAResult(q)
         try:
             return self._trace(res)
@@ -533,7 +566,7 @@ class FAEngine:
                 if scores:
                     res.confidence = min(res.confidence, min(scores))
                 # Ikinci tarama: pozisyona bakmadan, PN'i / aciklamasi yakin sokulen parca var mi?
-                sug = self.loose_candidate(inst, used)
+                sug = self.loose_candidate(inst, used, genis=getattr(self, "genis_benzer", False))
                 if sug is not None:
                     res.suggestion = sug
                     res.status = "ATANABILIR"
@@ -737,8 +770,13 @@ def explain(r: "FAResult") -> str:
                 L.append(f"      Neden: {', '.join(r.suggestion.reasons)}")
                 L.append(f"    → SON YORUM: {_p(g)} atanabilir. Pozisyon eşleşmediği için atamadan önce kontrol edin.")
             else:
-                L.append("    → Pozisyona bakmadan PN/açıklama ile de arandı, yakın parça yok.")
+                genis = bool(r.query.get("genis_benzer"))
+                L.append("    → Benzer parça (PN/açıklama, pozisyondan bağımsız) " +
+                         ("aynı iş emri / task card'da ve uçağın tamamında arandı, bulunamadı."
+                          if genis else "aynı iş emri ve task card'da arandı, bulunamadı."))
                 L.append("    → Takılan parçanın karşılığı yok, bu yüzden FA silinmeli.")
+                if not genis:
+                    L.append("      (Uçağın tamamında da aramak için 'FA'i Bul + uçakta benzer ara' butonunu kullanın.)")
             if s.alternatives:
                 L.append("      Eşiğin altında kalan olası adaylar (kontrol için):")
                 L.extend(f"        • {_p(a.event)} - {_place(a.event, False)}, {_d(a.event['date'])} "

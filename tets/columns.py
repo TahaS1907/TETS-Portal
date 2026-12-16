@@ -14,7 +14,7 @@ from .normalize import clean
 
 CANONICAL = [
     "date", "tx_type", "pn", "sn", "grb", "description", "pn_group", "aircraft",
-    "position", "nla_position", "nha_pn", "nha_sn", "wo", "location", "new_pn", "new_sn", "fa_no",
+    "position", "nla_position", "nha_pn", "nha_sn", "wo", "task_card", "location", "new_pn", "new_sn", "fa_no",
 ]
 
 ALIASES: dict[str, list[str]] = {
@@ -41,6 +41,7 @@ ALIASES: dict[str, list[str]] = {
                "HIGHERASSYSN"],
     "wo": ["WO", "WORKORDER", "WORKORDERNO", "ISEMRI", "ISEMRINO", "WP", "WORKPACKAGE", "TASK",
            "TASKNO", "EVENTNO"],
+    "task_card": ["TASKCARD", "TASKCARDNO", "TASKCARDNUMBER", "GOREVKARTI", "GOREVKARTINO"],
     "location": ["LOCATION", "LOKASYON", "STORE", "DEPO", "STATION", "ISTASYON", "WAREHOUSE"],
     "new_pn": ["NEWPN", "YENIPN", "TOPN", "PNTO", "NEWPARTNO"],
     "new_sn": ["NEWSN", "YENISN", "TOSN", "SNTO", "NEWSERIALNO"],
@@ -98,7 +99,7 @@ def normalize_frame(df: pd.DataFrame, overrides: dict | None = None, source: str
     for c in CANONICAL:
         if c not in ("date", "tx_type"):
             out[c] = out[c].map(clean)
-    for c in ("pn", "sn", "grb", "aircraft", "nha_pn", "nha_sn", "wo", "new_pn", "new_sn"):
+    for c in ("pn", "sn", "grb", "aircraft", "nha_pn", "nha_sn", "wo", "task_card", "new_pn", "new_sn"):
         out[c + "_k"] = out[c].map(key)
     # NHA hareketlerinde pozisyon = ust assy icindeki pozisyon (NLA_POSITION)
     nha_rows = out["tx_type"].isin(["NHA INSTALL", "NHA REMOVE"]) & (out["nla_position"] != "")

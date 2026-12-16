@@ -103,7 +103,7 @@ def test_toplu(files):
     src = open_source(cfg, "excel", [files[0]])
     cfg = {**cfg, "cikti_klasoru": str(files[0].parent)}
     results, path = run_batch(src, cfg, files[1])
-    assert len(results) == 15 and path.exists()
+    assert len(results) == 16 and path.exists()
     assert all(r.status != "HATA" for r in results)
 
 
@@ -142,7 +142,8 @@ def test_rot_fa_pn_history_kolonlari():
     assert m == {"date": "CREATED_DATE", "tx_type": "TRANSACTION_TYPE", "pn": "PN", "sn": "SN",
                  "grb": "GOODS_RCVD_BATCH", "description": "PN_DESCRIPTION", "pn_group": "PN_GROUP",
                  "aircraft": "AC", "position": "AC_POSITION", "nla_position": "NLA_POSITION",
-                 "nha_pn": "NHA_PN", "nha_sn": "NHA_SN", "wo": "WO", "location": "LOCATION"}
+                 "nha_pn": "NHA_PN", "nha_sn": "NHA_SN", "wo": "WO", "task_card": "TASK_CARD",
+                 "location": "LOCATION"}
 
 
 def test_nha_pozisyonu_nla_kolonundan(engine):
@@ -221,13 +222,20 @@ def test_envanter_arama_kutular_ve_sayim():
     assert summarize(out) == {"adet": 3, "fa": 3, "parca_sn": 3}
 
 
-def test_atanabilir_pozisyona_bakmadan_yakin_parca(engine):
+def test_atanabilir_once_ayni_wo_ve_task_card(engine):
     r = engine.trace("7100-2", "U1")
-    assert r.status == "ATANABILIR" and r.final["sn"] == "U9"
+    assert r.status == "ATANABILIR" and r.final["sn"] == "U9"      # ayni task card'daki (U8 degil)
     t = r.text()
-    assert "atanabilir" in t and "SON YORUM" in t
+    assert "SON YORUM" in t and "aynı iş emri ve aynı task card" in t
+
+
+def test_sadece_ucak_aramasi_ikinci_butonla(engine):
+    r = engine.trace("7200-2", "V1")
+    assert r.status == "FA_SIL" and "uçakta benzer ara" in r.text()   # varsayilan: baska WO'ya bakmaz
+    r2 = engine.trace("7200-2", "V1", genis_benzer=True)
+    assert r2.status == "ATANABILIR" and r2.final["sn"] == "V9" and "tamamında" in r2.text()
 
 
 def test_yakin_parca_yoksa_yine_fa_silinmeli(engine):
     r = engine.trace("EO-5566", "E1")
-    assert r.status == "FA_SIL" and "yakın parça yok" in r.text()
+    assert r.status == "FA_SIL" and "bulunamadı" in r.text()
