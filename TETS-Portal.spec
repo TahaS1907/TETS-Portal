@@ -14,7 +14,7 @@ datas = [
 ]
 binaries = []
 hiddenimports = [
-    "tets.gui", "tets.anlasma_tab", "tets.pmp_tab", "tets.pmp", "tets.envanter", "tets.envanter_arama",
+    "tets.gui", "tets.anlasma_tab", "tets.pmp_tab", "tets.pmp", "tets.pn_arama_tab", "tets.pn_arama", "tets.envanter", "tets.envanter_arama",
     "tets.sources.qlik_source", "tets.sources.excel_source", "tets.fa.runner", "tets.fa.report",
     "anlasma_arama.engine", "anlasma_arama.extract", "anlasma_arama.normalize", "anlasma_arama.sections",
     "anlasma_arama.categorize", "pypdf", "pdfplumber", "docx", "openpyxl", "yaml",

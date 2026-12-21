@@ -134,6 +134,10 @@ DEFAULTS: dict = {
         "es_anlamli": True,  # aramada es anlamlilari da kullan (anlasma_arama/es_anlamlilar.json)
         "ocr": "auto",       # taranmis PDF icin OCR: auto | never | always (Tesseract kuruluysa)
     },
+    # PN Arama sekmesi: Excel'den yuklenen PN katalogu burada saklanir
+    "pn_arama": {
+        "veritabani": "",    # bos: %LOCALAPPDATA%\\TETS-Portal\\pn_arama.db; ortak klasor verilirse herkes ayni veriyi gorur
+    },
 }
 
 

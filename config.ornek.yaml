@@ -73,3 +73,8 @@ qlik:
       GL_COMPANY: "TKAO"
       PID_CATEGORY: "ROT"
     notes_kolonu: "NOTES"
+
+# (Opsiyonel) PN Arama: verinin herkesce ortak kullanilmasi icin ag klasorunde tek veritabani.
+# Bos birakilirsa her kullanicinin kendi bilgisayarinda tutulur (%LOCALAPPDATA%\TETS-Portal\pn_arama.db).
+# pn_arama:
+#   veritabani: '\\sunucu\paylasim\TETS-Portal\pn_arama.db'
