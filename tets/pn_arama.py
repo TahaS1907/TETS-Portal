@@ -28,9 +28,11 @@ import pandas as pd
 from .normalize import clean, key
 from .pmp import hkey, read_csv
 
-FIELDS = ("pn", "desc", "category", "subcat", "clp", "pool", "inter")
+FIELDS = ("pn", "desc", "category", "subcat", "clp", "pool", "muh", "muh_mail", "inter")
 LABELS = {"pn": "PN", "desc": "PN Description", "category": "PN Category", "subcat": "Sub Category",
-          "clp": "CLP", "pool": "Pool", "inter": "Interchangeable PN's"}
+          "clp": "CLP", "pool": "Pool", "muh": "Mühendislik", "muh_mail": "Mühendislik Mail",
+          "inter": "Interchangeable PN's"}
+DB_COLS = ("pnk",) + FIELDS              # veritabanindaki sira (inter: satir satir PN listesi)
 
 # Baslik eslestirme: once birebir, sonra "icinde gecen" (sira onemli: SUBCATEGORY, CATEGORY'den once bakilir)
 ALIASES = {
@@ -44,6 +46,11 @@ ALIASES = {
               ["INTERCHANG", "ALTERNAT", "MUADIL"]),
     "pool": (["POOL", "POOLPART", "ISPOOL", "POOLED", "POOLSTATUS", "POOLPN", "HAVUZ"], ["POOL", "HAVUZ"]),
     "clp": (["CLP", "CLPPRICE", "CLPUSD", "CATALOGLISTPRICE", "CATALOGPRICE", "LISTPRICE"], ["CLP"]),
+    "muh_mail": (["MUHENDISLIKMAIL", "MUHENDISLIKMAILADI", "MUHENDISLIKMAILADRESI", "MUHENDISLIKEMAIL",
+                  "MUHENDISMAIL", "ENGINEERINGMAIL", "ENGINEERMAIL", "MAIL", "EMAIL", "MAILADI", "MAILADRESI"],
+                 ["MAIL"]),
+    "muh": (["MUHENDISLIK", "MUHENDIS", "MUHENDISLIKBIRIMI", "ENGINEERING", "ENGINEER", "ENGINEERINGGROUP"],
+            ["MUHENDIS", "ENGINEER"]),
     "desc": (["PNDESC", "PNDESCRIPTION", "DESCRIPTION", "DESC", "PARTDESCRIPTION", "PARTDESC", "ACIKLAMA",
               "TANIM", "NOMENCLATURE", "KEYWORD"], ["DESC", "ACIKLAMA", "NOMENCLATURE"]),
 }
@@ -149,9 +156,11 @@ class Part:
     subcat: str = ""
     clp: str = ""
     pool: str = ""
+    muh: str = ""
+    muh_mail: str = ""
     inter: list[str] = field(default_factory=list)
     pnk: str = ""
-    text: str = ""            # aciklama + kategori + alt kategori (arama icin, Turkce harfsiz buyuk harf)
+    text: str = ""            # aciklama + kategori + alt kategori + muhendislik (arama icin, Turkce harfsiz buyuk harf)
     inter_keys: tuple = ()
 
     @property
@@ -161,7 +170,7 @@ class Part:
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS parts (pnk TEXT PRIMARY KEY, pn TEXT, desc TEXT, category TEXT, subcat TEXT,
-                                  clp TEXT, pool TEXT, inter TEXT, updated TEXT);
+                                  clp TEXT, pool TEXT, inter TEXT, updated TEXT, muh TEXT, muh_mail TEXT);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 """
 
@@ -178,6 +187,10 @@ class PnKatalog:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         con = sqlite3.connect(self.db_path, timeout=30)
         con.executescript(SCHEMA)
+        have = {r[1] for r in con.execute("PRAGMA table_info(parts)")}
+        for c in DB_COLS:                       # eski surumle olusmus veritabanina yeni alanlar eklenir
+            if c not in have:
+                con.execute(f"ALTER TABLE parts ADD COLUMN {c} TEXT")
         return con
 
     def reload(self):
@@ -186,12 +199,12 @@ class PnKatalog:
         if self.db_path.exists():
             con = self._conn()
             try:
-                rows = con.execute("SELECT pnk, pn, desc, category, subcat, clp, pool, inter FROM parts").fetchall()
+                rows = con.execute(f"SELECT {', '.join(DB_COLS)} FROM parts").fetchall()
                 self.meta = dict(con.execute("SELECT k, v FROM meta").fetchall())
             finally:
                 con.close()
-            for pnk, pn, desc, cat, sub, clp, pool, inter in rows:
-                parts.append(self._part(pn, desc, cat, sub, clp, pool, [x for x in (inter or "").split("\n") if x], pnk))
+            for r in rows:
+                parts.append(self._part(dict(zip(DB_COLS, r))))
         else:
             self.meta = {}
         parts.sort(key=lambda p: p.pnk)
@@ -207,11 +220,11 @@ class PnKatalog:
         self._vocab = None
 
     @staticmethod
-    def _part(pn, desc, cat, sub, clp, pool, inter, pnk=None) -> Part:
-        pn = pn or ""
-        return Part(pn=pn, desc=desc or "", category=cat or "", subcat=sub or "", clp=clp or "", pool=pool or "",
-                    inter=list(inter), pnk=pnk or key(pn),
-                    text=" ".join(clean(x) for x in (desc, cat, sub) if x),
+    def _part(row: dict) -> Part:
+        inter = [x for x in (row.get("inter") or "").split("\n") if x]
+        vals = {f: row.get(f) or "" for f in FIELDS if f != "inter"}
+        return Part(**vals, inter=inter, pnk=row.get("pnk") or key(vals["pn"]),
+                    text=" ".join(clean(vals[f]) for f in ("desc", "category", "subcat", "muh") if vals[f]),
                     inter_keys=tuple(key(x) for x in inter))
 
     def __len__(self):
@@ -247,26 +260,25 @@ class PnKatalog:
         new = upd = 0
         try:
             with con:
-                old = {r[0]: r for r in con.execute("SELECT pnk, pn, desc, category, subcat, clp, pool, inter FROM parts")}
+                old = {r[0]: r for r in con.execute(f"SELECT {', '.join(DB_COLS)} FROM parts")}
                 rows = []
                 for k, m in merged.items():
                     inter = [x for x in split_pns("\n".join(m["inter"])) if key(x) != k]
                     o = old.get(k)
                     if o:
                         upd += 1
-                        cur = dict(zip(("pnk", "pn", "desc", "category", "subcat", "clp", "pool", "inter"), o))
+                        cur = {c: v or "" for c, v in zip(DB_COLS, o)}
                     else:
                         new += 1
-                        cur = {"pnk": k, "pn": m["pn"], "desc": "", "category": "", "subcat": "", "clp": "",
-                               "pool": "", "inter": ""}
+                        cur = {c: "" for c in DB_COLS} | {"pnk": k, "pn": m["pn"]}
                     for f in present:
                         if f == "inter":
                             cur["inter"] = "\n".join(inter)          # dosyadaki liste eskisinin yerine gecer
                         elif m.get(f):
                             cur[f] = m[f]
-                    rows.append((k, cur["pn"], cur["desc"], cur["category"], cur["subcat"], cur["clp"],
-                                 cur["pool"], cur["inter"], now))
-                con.executemany("INSERT OR REPLACE INTO parts VALUES (?,?,?,?,?,?,?,?,?)", rows)
+                    rows.append(tuple(cur[c] for c in DB_COLS) + (now,))
+                con.executemany(f"INSERT OR REPLACE INTO parts ({', '.join(DB_COLS)}, updated) "
+                                f"VALUES ({', '.join('?' * (len(DB_COLS) + 1))})", rows)
                 con.execute("INSERT OR REPLACE INTO meta VALUES ('son_yukleme', ?)", (now,))
                 if source:
                     con.execute("INSERT OR REPLACE INTO meta VALUES ('son_dosya', ?)", (source,))
@@ -406,6 +418,5 @@ class PnKatalog:
         return self._vocab
 
     def to_frame(self, parts: list[Part]) -> pd.DataFrame:
-        return pd.DataFrame([{LABELS["pn"]: p.pn, LABELS["desc"]: p.desc, LABELS["category"]: p.category,
-                              LABELS["subcat"]: p.subcat, LABELS["clp"]: p.clp, LABELS["pool"]: p.pool,
-                              LABELS["inter"]: ", ".join(self.interchangeables(p))} for p in parts])
+        return pd.DataFrame([{LABELS[f]: (", ".join(self.interchangeables(p)) if f == "inter" else getattr(p, f))
+                              for f in FIELDS} for p in parts])

@@ -4,6 +4,7 @@ Veriler kullanicinin Excel'inden bir kez yuklenir ve bilgisayarda saklanir (bkz.
 from __future__ import annotations
 
 import queue
+import re
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -13,8 +14,9 @@ import tkinter as tk
 from .pn_arama import FIELDS, LABELS, LIMIT, default_db_path
 
 NONE = "(yok)"
-COLS = (("pn", "PN", 170), ("desc", "PN Desc", 330), ("category", "PN Category", 130),
-        ("subcat", "Sub Category", 130), ("clp", "CLP", 90), ("pool", "Pool", 80), ("inter", "Interchangeable PN's", 230))
+COLS = (("pn", "PN", 140), ("desc", "PN Desc", 250), ("category", "PN Category", 110),
+        ("subcat", "Sub Category", 110), ("clp", "CLP", 70), ("pool", "Pool", 55), ("muh", "Mühendislik", 110),
+        ("muh_mail", "Mühendislik Mail", 160), ("inter", "Interchangeable PN's", 170))
 
 
 class PnAramaTab(ttk.Frame):
@@ -85,6 +87,13 @@ class PnAramaTab(ttk.Frame):
         self.inter_list.pack(fill="y", expand=True)
         self.inter_list.bind("<Double-Button-1>", lambda _e: self._search_inter())
         self.inter_list.bind("<Return>", lambda _e: self._search_inter())
+        mail = ttk.Frame(det)
+        mail.pack(side="right", fill="y", padx=10)
+        ttk.Label(mail, text="Mühendislik").pack(anchor="w")
+        self.mail_btn = ttk.Button(mail, text="Mail yaz (Outlook)", command=self._mail, state="disabled")
+        self.mail_btn.pack(fill="x", pady=2)
+        self.copy_mail_btn = ttk.Button(mail, text="Maili kopyala", command=self._copy_mail, state="disabled")
+        self.copy_mail_btn.pack(fill="x")
         pane.add(det, weight=1)
 
         ttk.Label(self, foreground="#555", text=(
@@ -225,7 +234,7 @@ class PnAramaTab(ttk.Frame):
         for i, p in enumerate(res):
             inter = self.kat.interchangeables(p)
             self.tree.insert("", "end", iid=str(i), tags=("pool",) if p.in_pool else (),
-                             values=(p.pn, p.desc, p.category, p.subcat, p.clp, p.pool,
+                             values=(p.pn, p.desc, p.category, p.subcat, p.clp, p.pool, p.muh, p.muh_mail,
                                      ", ".join(inter[:6]) + (f" (+{len(inter) - 6})" if len(inter) > 6 else "")))
         self.note.set(note)
         if res:
@@ -242,6 +251,9 @@ class PnAramaTab(ttk.Frame):
     def _show_detail(self):
         p = self._selected()
         self.inter_list.delete(0, "end")
+        mail = (p.muh_mail if p else "").strip()
+        self.mail_btn.configure(state="normal" if "@" in mail else "disabled")
+        self.copy_mail_btn.configure(state="normal" if mail else "disabled")
         if not p:
             self.detail.set("")
             return
@@ -249,6 +261,22 @@ class PnAramaTab(ttk.Frame):
         for x in self.kat.interchangeables(p):
             known = self.kat.get(x)
             self.inter_list.insert("end", x + ("" if known else "   (listede yok)"))
+
+    def _mail(self):
+        p = self._selected()
+        if p and "@" in p.muh_mail:
+            import urllib.parse
+            import webbrowser
+            to = ";".join(x.strip() for x in re.split(r"[;,\s]+", p.muh_mail) if "@" in x)
+            subj = urllib.parse.quote(f"{p.pn} - {p.desc}".strip(" -"))
+            webbrowser.open(f"mailto:{to}?subject={subj}")
+
+    def _copy_mail(self):
+        p = self._selected()
+        if p and p.muh_mail:
+            self.clipboard_clear()
+            self.clipboard_append(p.muh_mail)
+            self.status.set(f"Kopyalandı: {p.muh_mail}")
 
     def _search_inter(self):
         sel = self.inter_list.curselection()
