@@ -227,6 +227,30 @@ class AnlasmaArama:
         with self._conn() as c:
             self._delete_doc(c, doc_id)
 
+    def clear(self) -> int:
+        """Dizindeki tum anlasmalari siler (dosyalara dokunmaz). Doner: silinen anlasma sayisi."""
+        with self._conn() as c:
+            n = c.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            c.execute("DELETE FROM sections_fts")
+            c.execute("DELETE FROM sections")
+            c.execute("DELETE FROM documents")
+        return n
+
+    def outside(self, folder: str | os.PathLike) -> list[dict]:
+        """Verilen klasorun disinda kalan (baska klasorden eklenmis) anlasmalar."""
+        root = str(Path(folder).resolve())
+        with self._conn() as c:
+            rows = c.execute("SELECT id, path, file_name FROM documents").fetchall()
+        return [dict(r) for r in rows if not r["path"].startswith(root)]
+
+    def remove_outside(self, folder: str | os.PathLike) -> int:
+        """Verilen klasorun disindaki anlasmalari dizinden cikarir. Doner: cikarilan sayi."""
+        docs = self.outside(folder)
+        with self._conn() as c:
+            for d in docs:
+                self._delete_doc(c, d["id"])
+        return len(docs)
+
     def recategorize(self) -> int:
         """kategoriler.json değiştiyse tüm belgeleri yeniden kategoriler (PDF'leri tekrar okumadan)."""
         n = 0

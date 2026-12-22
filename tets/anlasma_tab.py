@@ -59,6 +59,7 @@ class AnlasmaTab(ttk.Frame):
         ttk.Button(top, text="Klasör seç...", command=self._pick_folder).pack(side="left", padx=2)
         self.btn_scan = ttk.Button(top, text="Klasörü tara", command=self._scan)
         self.btn_scan.pack(side="left", padx=2)
+        ttk.Button(top, text="Dizini sıfırla", command=self._reset).pack(side="left", padx=2)
         self.info = tk.StringVar(value="")
         ttk.Label(top, textvariable=self.info, foreground="#555").pack(side="right")
         self.ocr_info = tk.StringVar(value="")
@@ -156,8 +157,41 @@ class AnlasmaTab(ttk.Frame):
             self.cfg["klasor"] = d
             self.folder.set(d)
             save_preference("anlasma_klasor", d)
+            eski = self.motor.outside(d) if self.motor and not self._scanning else []
+            if eski and messagebox.askyesno(
+                    "Eski anlaşmalar",
+                    f"Dizinde bu klasörün dışından eklenmiş {len(eski)} anlaşma var "
+                    f"(örn. {eski[0]['file_name']}).\n\nBunlar dizinden çıkarılsın mı? "
+                    "(Dosyalarınız silinmez, sadece aramadan kalkar.)"):
+                self.motor.remove_outside(d)
+                self._refresh_categories()
+                self.search()
             if messagebox.askyesno("Klasör", "Klasör şimdi taransın mı?"):
                 self._scan()
+
+    def _reset(self):
+        """Arama dizinini tamamen bosaltir; PDF/Word dosyalarina dokunulmaz."""
+        if not self.motor or self._scanning:
+            return
+        n = len(self.motor.documents())
+        if not n:
+            messagebox.showinfo("Dizini sıfırla", "Dizin zaten boş.")
+            return
+        ortak = "\n\nDİKKAT: Dizin ortak klasörde, herkes için sıfırlanır." if self.cfg.get("veritabani") else ""
+        if not messagebox.askyesno(
+                "Dizini sıfırla",
+                f"Aramadaki {n} anlaşmanın tamamı dizinden silinecek (elle verilen kategoriler dahil).\n"
+                f"Klasördeki PDF/Word dosyalarınız SİLİNMEZ, sadece aramadan kalkar.{ortak}\n\nDevam edilsin mi?"):
+            return
+        silinen = self.motor.clear()
+        self._refresh_categories()
+        self.search()
+        self.status.set(f"Dizin sıfırlandı: {silinen} anlaşma aramadan kaldırıldı")
+        if messagebox.askyesno("Dizini sıfırla", "Dizin boşaltıldı.\n\nYeni klasörü seçmek ister misiniz? "
+                                                 "(Hayır: mevcut klasör şimdi taranır)"):
+            self._pick_folder()
+        elif self.cfg.get("klasor") and Path(self.cfg["klasor"]).exists():
+            self._scan()
 
     def _scan(self):
         folder = self.cfg.get("klasor")

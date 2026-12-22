@@ -195,3 +195,16 @@ def test_dosya_turu(motor, tmp_path):
     assert motor.doc_type(next(d["id"] for d in motor.documents() if d["file_name"].startswith("Kira"))) == TUR_PDF
     from anlasma_arama.extract import ocr_status
     assert ocr_status().startswith(("OCR hazır", "OCR yok", "OCR kullanılamıyor"))
+
+
+def test_sifirlama_ve_klasor_disi(tmp_path_factory, motor):
+    m = AnlasmaArama(tmp_path_factory.mktemp("db2") / "s.db")
+    m.index_folder(motor._folder)
+    assert len(m.documents()) == 5
+    baska = tmp_path_factory.mktemp("baska")
+    assert len(m.outside(baska)) == 5 and m.outside(motor._folder) == []
+    assert m.remove_outside(motor._folder) == 0 and len(m.documents()) == 5
+    assert m.remove_outside(baska) == 5 and m.documents() == []
+    m.index_folder(motor._folder)
+    assert m.clear() == 5 and m.documents() == [] and m.search("fesih") == []
+    assert m.index_folder(motor._folder)["eklenen"] == 5       # yeniden taranabilir
