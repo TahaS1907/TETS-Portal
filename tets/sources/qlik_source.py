@@ -38,6 +38,8 @@ MORE_SEL = ("button[aria-label*='More' i], button[title*='More' i], button[aria-
             "button[title*='Daha' i], [data-testid*='more' i], [tid='nav-menu-more'], button[aria-haspopup='menu']")
 SCREEN_JS = "\n".join(line for line in (Path(__file__).with_name("qlik_screen.js")).read_text(encoding="utf-8")
                       .splitlines() if not line.startswith("//")).strip()
+LISTBOX_JS = "\n".join(line for line in (Path(__file__).with_name("qlik_listbox.js")).read_text(encoding="utf-8")
+                       .splitlines() if not line.startswith("//")).strip()
 ENGINE_JS = "\n".join(line for line in (Path(__file__).with_name("qlik_engine.js")).read_text(encoding="utf-8")
                       .splitlines() if not line.startswith("//")).strip()
 
@@ -403,6 +405,99 @@ class QlikSession:
         if res.get("truncated"):
             self.log("  UYARI: ekrandan okunan satir limiti doldu")
         return pd.DataFrame(res["rows"], columns=_unique(res["headers"]), dtype=object)
+
+    def field_values(self, app: dict, selections: dict, names: list[str], max_items: int = 3000) -> list[str]:
+        """Filtreleri uygular, tablodaki kolon basliginin arama (buyutec) dugmesiyle filtre listesini acar,
+        listeyi kaydirarak tum degerleri okur ve kapatir. Doner: secimde gecen (olasi) degerler."""
+        page = self.page
+        self.resolve_sheet(app)
+        sel = {f: v for f, v in selections.items() if f and str(v).strip()}
+        self._widen()
+        oid, state = self._open_filtered(app, sel, warm=True)
+        if state == "nodata":
+            return []
+        args = {"oid": oid, "tableSel": TABLE_SEL, "names": names}
+        ev = lambda action: page.evaluate(LISTBOX_JS, {**args, "action": action})
+        found = ev("find")
+        tbl = page.locator(f"[tid='{oid}'], [data-qid='{oid}']").first if oid else page.locator(TABLE_SEL).first
+        for _ in range(15):                       # baslik gorunmuyorsa tabloyu saga kaydir
+            if found.get("ok"):
+                break
+            box = tbl.bounding_box()
+            if not box:
+                break
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + min(box["height"] / 2, 60))
+            page.mouse.wheel(500, 0)
+            page.wait_for_timeout(350)
+            found = ev("find")
+        if not found.get("ok"):
+            raise QlikError(f"tabloda '{names[0]}' kolon basligi bulunamadi")
+        page.wait_for_timeout(300)
+        found = ev("find")
+        h = found["header"]
+        page.mouse.move(h["x"] + h["w"] / 2, h["y"] + h["h"] / 2)
+        page.wait_for_timeout(450)
+        pop = {"ok": False}
+        for attempt in range(2):
+            b = ev("button")
+            if b:
+                page.mouse.click(b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)
+            else:                                  # buyutec yoksa basliga tiklamak listeyi acabilir
+                page.mouse.click(h["x"] + h["w"] / 2, h["y"] + h["h"] / 2)
+            for _ in range(20):
+                page.wait_for_timeout(200)
+                pop = ev("popover")
+                if pop.get("ok"):
+                    break
+            if pop.get("ok"):
+                break
+        if not pop.get("ok"):
+            raise QlikError(f"'{names[0]}' filtre listesi acilmadi")
+        values: dict[str, str] = {}
+        still = 0
+        try:
+            for _ in range(500):
+                rd = ev("read")
+                before = len(values)
+                for it in rd["items"]:
+                    if it["t"]:
+                        values.setdefault(it["t"], it["s"])
+                if len(values) >= max_items:
+                    break
+                sc = ev("scroll")
+                if not sc.get("natural"):
+                    lb = rd["list"]
+                    page.mouse.move(lb["x"] + lb["w"] / 2, lb["y"] + lb["h"] / 2)
+                    page.mouse.wheel(0, max(60, lb["h"] * 0.8))
+                elif not sc.get("moved"):
+                    rd = ev("read")
+                    for it in rd["items"]:
+                        values.setdefault(it["t"], it["s"])
+                    break
+                page.wait_for_timeout(int(self.cfg.get("filtre_bekleme_ms", 300)))
+                still = still + 1 if len(values) == before else 0
+                if still >= 3:
+                    break
+            if not values:
+                from ..config import USER_DIR
+                out = USER_DIR / "filtre_listesi.html"
+                try:
+                    out.write_text(str(ev("dump")), encoding="utf-8")
+                    self.log(f"  filtre listesi bos okundu; liste yapisi kaydedildi: {out}")
+                except Exception:  # noqa: BLE001
+                    self.log("  filtre listesi bos okundu")
+        finally:
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(200)
+        counts = {s: sum(1 for v in values.values() if v == s) for s in "SOX?"}
+        possible = [t for t, s in values.items() if s in "SO?"]
+        if values and not possible:
+            # hepsi gri gorunduyse durum yanlis anlasilmistir: hepsini al
+            self.log("  UYARI: filtre satirlarinin durumu anlasilamadi, tum degerler aliniyor")
+            possible = list(values)
+        self.log(f"  filtre '{names[0]}': {len(values)} deger okundu (secili {counts['S']}, olasi {counts['O']}, "
+                 f"disarida {counts['X']}, belirsiz {counts['?']}) -> {len(possible)} deger kullanilacak")
+        return possible
 
     def engine_urls(self, app_id: str) -> list[str]:
         """Denenecek motor adresleri: once Qlik sayfasinin kendi kullandigi adres."""
@@ -879,6 +974,29 @@ class QlikSource(DataSource):
         if genis:
             levels.append({})
         return levels
+
+    LISTBOX_NAMES = {"pn": ["PN"], "description": ["PN_DESCRIPTION", "DESCRIPTION", "PN DESCRIPTION", "PN_DESC"]}
+
+    def field_values(self, selections: dict, field: str):
+        """Benzer arama icin filtre listesinden alanin degerleri. Okunamazsa None (motor tum tabloya bakar)."""
+        if not self.app.get("filtreden_benzer", True) or getattr(self, "_lb_fail", 0) >= 2:
+            return None
+        sel = {self.f.get(k, k): v for k, v in selections.items() if v}
+        ck = ("lb", field, tuple(sorted((k, key(v)) for k, v in sel.items())))
+        if ck in self._cache:
+            return self._cache[ck]
+        names = [self.f.get(field, field.upper())] + self.LISTBOX_NAMES.get(field, [])
+        names = list(dict.fromkeys(n for n in names if n))
+        try:
+            vals = self.s.field_values(self.app, sel, names)
+        except Exception as e:  # noqa: BLE001
+            self._lb_fail = getattr(self, "_lb_fail", 0) + 1
+            self.s.log(f"  filtre listesi okunamadi ({str(e).splitlines()[0]}); tablonun tamami okunacak"
+                       + ("  [bu oturumda filtre okuma kapatildi]" if self._lb_fail >= 2 else ""))
+            return None
+        self._lb_fail = 0
+        self._cache[ck] = vals
+        return vals
 
     def aircraft_events(self, aircraft, start, end, **hint):
         sel = {"aircraft": aircraft, **{k: v for k, v in hint.items() if v}}

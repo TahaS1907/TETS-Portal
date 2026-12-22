@@ -21,7 +21,7 @@ def _d(x):
 
 
 def results_to_frames(results: list[FAResult]):
-    summary, chain, alts = [], [], []
+    summary, chain, alts, loose = [], [], [], []
     for r in results:
         q, f = r.query, r.final or {}
         summary.append({
@@ -32,7 +32,11 @@ def results_to_frames(results: list[FAResult]):
             "Guven %": round(r.confidence), "Adim": len(r.steps),
             "Senaryolar": ", ".join(SCENARIO_TEXT[s] for s in sorted(r.scenarios)),
             "Detay": r.message, "Uyarilar": " | ".join(r.warnings),
+            "Benzer Arama": ("İkinci turda yapılacak (detaylı raporda)" if r.pending_loose
+                             else (r.loose_notes[-1] if r.loose_notes else "")),
         })
+        for i, note in enumerate(r.loose_notes, 1):
+            loose.append({"FA No": q.get("fa_no", ""), "Sorgu PN": q.get("pn", ""), "Sira": i, "Inceleme": note})
         for s in r.steps:
             i, m = s.installed, s.removed or {}
             chain.append({
@@ -47,18 +51,20 @@ def results_to_frames(results: list[FAResult]):
                 alts.append({"FA No": q.get("fa_no", ""), "Adim": s.no, "Aday": part_label(a.event),
                              "Yer": where(a.event), "Tarih": _d(a.event["date"]), "Skor": round(a.score),
                              "Gerekce": "; ".join(a.reasons)})
-    return pd.DataFrame(summary), pd.DataFrame(chain), pd.DataFrame(alts)
+    return pd.DataFrame(summary), pd.DataFrame(chain), pd.DataFrame(alts), pd.DataFrame(loose)
 
 
 def write_report(results: list[FAResult], out_dir: str | Path, name: str | None = None) -> Path:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / (name or f"FA_Rapor_{datetime.now():%Y%m%d_%H%M%S}.xlsx")
-    summary, chain, alts = results_to_frames(results)
+    summary, chain, alts, loose = results_to_frames(results)
     with pd.ExcelWriter(path, engine="openpyxl") as xw:
         summary.to_excel(xw, sheet_name="Ozet", index=False)
         (chain if not chain.empty else pd.DataFrame({"Bilgi": ["Zincir yok"]})).to_excel(xw, sheet_name="Dongu Zinciri", index=False)
         (alts if not alts.empty else pd.DataFrame({"Bilgi": ["Alternatif yok"]})).to_excel(xw, sheet_name="Alternatifler", index=False)
+        if not loose.empty:
+            loose.to_excel(xw, sheet_name="Benzer Arama", index=False)
         pd.DataFrame({"Detay": "\n\n".join(r.text() for r in results).split("\n")}).to_excel(xw, sheet_name="Aciklama", index=False)
         for ws in xw.book.worksheets:
             ws.freeze_panes = "A2"

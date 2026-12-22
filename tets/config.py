@@ -96,7 +96,11 @@ DEFAULTS: dict = {
             "app_id": "609d5232-db11-4195-90d1-483cffa420e1", "sheet_id": "", "object_id": "",
             "alanlar": {"pn": "PN", "sn": "SN", "grb": "GOODS_RCVD_BATCH", "aircraft": "AC",
                         "nha_pn": "NHA_PN", "nha_sn": "NHA_SN",
-                        "pn_group": "PN_GROUP", "wo": "WO", "task_card": "TASK_CARD"},
+                        "pn_group": "PN_GROUP", "wo": "WO", "task_card": "TASK_CARD",
+                        "description": "PN_DESCRIPTION"},
+            # Benzer aramada uçak+WO seçiliyken PN / açıklama filtresi (liste kutusu) okunur, sadece
+            # benzerleri seçilip tablo okunur. false: eskisi gibi seçimin tüm tablosu okunur.
+            "filtreden_benzer": True,
         },
         "fa_listesi": {"ad": "FA listesi", "app_id": "", "sheet_id": "", "object_id": "", "alanlar": {"fa_no": "FA No"}},
         "envanter": {

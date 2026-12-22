@@ -127,6 +127,8 @@ class FAResult:
     last_move: dict | None = None      # zincir yoksa: parcanin son takma/sokme hareketi
     end_state: str = ""
     end_event: dict | None = None
+    loose_notes: list[str] = field(default_factory=list)   # benzer aramada neye bakildi (detayli rapor)
+    pending_loose: tuple | None = None                     # toplu sorgu: benzer arama ikinci turda yapilacak
 
     @property
     def status_text(self) -> str:
@@ -348,6 +350,47 @@ class FAEngine:
             best.reasons.append(f"aynı işte {len(rivals) + 1} parça takılmış, pozisyona göre eşleştirildi")
         return best, mine, flags, note
 
+    def finish_loose(self, res: FAResult) -> FAResult:
+        """Toplu sorgunun ikinci turu: ilk turda bekletilen benzer aramayi yapar."""
+        if not res.pending_loose:
+            return res
+        inst, used = res.pending_loose
+        res.pending_loose = None
+        self.genis_benzer = bool(res.query.get("genis_benzer"))
+        try:
+            self._apply_loose(res, inst, used)
+        except Exception as e:  # noqa: BLE001  tek kaydin hatasi toplu isi durdurmasin
+            res.warnings.append(f"Benzer arama yapılamadı: {type(e).__name__}: {e}")
+            res.loose_notes.append(f"HATA: {e}")
+        return res
+
+    def _apply_loose(self, res: FAResult, inst: dict, used: set):
+        self._notes = res.loose_notes
+        try:
+            sug = self.loose_candidate(inst, used, genis=getattr(self, "genis_benzer", False))
+        finally:
+            self._notes = None
+        if sug is None:
+            res.loose_notes.append("Sonuç: benzer parça bulunamadı.")
+            return
+        if getattr(self, "reserved", None) is not None:   # toplu sorgu: bu parca artik bu FA'in
+            self.reserved[(sug.event["pn_k"], sug.event["sn_k"])] = \
+                f"FA {res.query.get('fa_no')}" if res.query.get("fa_no") else part_label(res.query)
+        res.suggestion = sug
+        res.status = "ATANABILIR"
+        res.final = sug.event
+        res.scenarios.add(2)
+        res.confidence = min(res.confidence, sug.score)
+        res.message = (f"Kesin karsilik bulunamadi; pozisyona bakilmadan yapilan aramada "
+                       f"{part_label(sug.event)} ({', '.join(sug.reasons)}) bulundu: atanabilir.")
+        res.warnings.append("Bu oneri kesin eslesme degildir; atamadan once kontrol edin.")
+        res.loose_notes.append(f"Sonuç: {part_label(sug.event)} önerildi ({', '.join(sug.reasons)}).")
+
+    def _note(self, text: str):
+        self.log("  benzer arama: " + text)
+        if getattr(self, "_notes", None) is not None:
+            self._notes.append(text)
+
     def loose_candidate(self, inst: dict, used: set, genis: bool = False) -> Candidate | None:
         """Kesin eslesme yoksa POZISYONA BAKMADAN, PN'i (ayni / koku ayni / ayni grup / benzer) ya da
         aciklamasi yakin sokulen parcayi sirayla arar:
@@ -384,10 +427,52 @@ class FAEngine:
             hint["wo"] = inst["wo"]
         if lvl == "wo_tc":
             hint["task_card"] = inst["task_card"]
+        lvl_txt = {"wo_tc": "uçak + WO + task card", "wo": "uçak + WO", "ucak": "sadece uçak"}[lvl]
         if inst["tx_type"] == NHA_INSTALL:
-            evs, rem_t = self.src.nha_events(inst["nha_pn"], inst["nha_sn"], d - win, d + win), NHA_REMOVE
-        else:
-            evs, rem_t = self.src.aircraft_events(inst["aircraft"], d - win, d + win, **hint), AC_REMOVE
+            evs = self.src.nha_events(inst["nha_pn"], inst["nha_sn"], d - win, d + win)
+            return self._pick(inst, used, lvl, evs, NHA_REMOVE, win_days)
+
+        def fetch(**extra):
+            return self.src.aircraft_events(inst["aircraft"], d - win, d + win, **hint, **extra)
+
+        # Canli portalda: once filtre (liste kutusu) okunur, sadece benzer PN / aciklamalar secilip tablo okunur
+        base = {"aircraft": inst["aircraft"], **hint}
+        pns = self.src.field_values(base, "pn")
+        if pns is None:                     # filtre okunamadi / yerel veri: secimin tum tablosu okunur
+            self._note(f"{lvl_txt}: tablonun tamamı okundu")
+            return self._pick(inst, used, lvl, fetch(), AC_REMOVE, win_days)
+        sim = [p for p in pns if key(p) == inst["pn_k"] or pn_base(p) == pn_base(inst["pn"])
+               or pn_prefix_ratio(p, inst["pn"]) >= 0.6]
+        self._note(f"{lvl_txt}: PN filtresinden {len(pns)} PN okundu; benzer PN: "
+                   + (", ".join(sim[:15]) + (f" (+{len(sim) - 15})" if len(sim) > 15 else "") if sim else "yok"))
+        if sim:
+            best = self._pick(inst, used, lvl, fetch(pn=sim), AC_REMOVE, win_days)
+            if best is not None:
+                return best
+            self._note(f"{lvl_txt}: benzer PN'lerin sökümlerinde uygun aday çıkmadı")
+        if inst.get("pn_group"):
+            best = self._pick(inst, used, lvl, fetch(pn_group=inst["pn_group"]), AC_REMOVE, win_days)
+            self._note(f"{lvl_txt}: PN grubu {inst['pn_group']} ile bakıldı: " + ("aday var" if best else "aday yok"))
+            if best is not None:
+                return best
+        desc = inst.get("description", "")
+        if not str(desc).strip():
+            self._note(f"{lvl_txt}: parçanın açıklaması yok, açıklama benzerliğine bakılamadı")
+            return None
+        descs = self.src.field_values(base, "description")
+        if descs is None:
+            self._note(f"{lvl_txt}: açıklama filtresi okunamadı; tablonun tamamına bakıldı")
+            return self._pick(inst, used, lvl, fetch(), AC_REMOVE, win_days)
+        sim_d = sorted((x for x in descs if text_similarity(desc, x) >= 0.5),
+                       key=lambda x: -text_similarity(desc, x))
+        self._note(f"{lvl_txt}: açıklama filtresinden {len(descs)} açıklama okundu; '{desc}' ile benzer: "
+                   + (" | ".join(sim_d[:10]) if sim_d else "yok"))
+        if not sim_d:
+            return None
+        return self._pick(inst, used, lvl, fetch(description=sim_d), AC_REMOVE, win_days)
+
+    def _pick(self, inst: dict, used: set, lvl: str, evs, rem_t: str, win_days: int) -> Candidate | None:
+        d = inst["date"]
         evs = [ev(r) for _, r in evs.iterrows()] if evs is not None and len(evs) else []
         cands: list[Candidate] = []
         for r in evs:
@@ -598,19 +683,10 @@ class FAEngine:
                 if scores:
                     res.confidence = min(res.confidence, min(scores))
                 # Ikinci tarama: pozisyona bakmadan, PN'i / aciklamasi yakin sokulen parca var mi?
-                sug = self.loose_candidate(inst, used, genis=getattr(self, "genis_benzer", False))
-                if sug is not None:
-                    if getattr(self, "reserved", None) is not None:   # toplu sorgu: bu parca artik bu FA'in
-                        self.reserved[(sug.event["pn_k"], sug.event["sn_k"])] = \
-                            f"FA {res.query.get('fa_no')}" if res.query.get("fa_no") else part_label(res.query)
-                    res.suggestion = sug
-                    res.status = "ATANABILIR"
-                    res.final = sug.event
-                    res.scenarios.add(2)
-                    res.confidence = min(res.confidence, sug.score)
-                    res.message = (f"Kesin karsilik bulunamadi; pozisyona bakilmadan yapilan aramada "
-                                   f"{part_label(sug.event)} ({', '.join(sug.reasons)}) bulundu: atanabilir.")
-                    res.warnings.append("Bu oneri kesin eslesme degildir; atamadan once kontrol edin.")
+                if getattr(self, "defer_loose", False):      # toplu sorgu: once tum parcalar, sonra benzer arama
+                    res.pending_loose = (inst, set(used))
+                else:
+                    self._apply_loose(res, inst, used)
                 return res
             r = best.event
             used.add(uid(r))

@@ -5,7 +5,7 @@ import pytest
 from tets.config import load_config
 from tets.fa.engine import FAEngine
 from tets.fa.report import write_report
-from tets.normalize import position_compare, tx_type
+from tets.normalize import key, position_compare, tx_type
 from tets.sources.excel_source import ExcelSource
 from tests.sample_data import write
 
@@ -309,3 +309,79 @@ def test_toplu_sorguda_bir_parca_tek_fa_ye_onerilir(tmp_path):
     assert "pozisyonu da benzer" in results[0].text()
     # tekli sorguda rezervasyon yok: ayni parca tekrar onerilebilir
     assert FAEngine(ExcelSource(h), load_config()).trace("AFUT000200A0004", "D2").final["sn"] == "X1"
+
+
+class _FiltreliKaynak:
+    """Qlik'teki gibi: ucak + WO secilince filtre listesinden degerler okunur, sonra secilenlerle tablo gelir."""
+    def __init__(self, inner):
+        self.inner, self.okunan, self.secimler = inner, [], []
+
+    def __getattr__(self, n):
+        return getattr(self.inner, n)
+
+    def _sec(self, sel):
+        df = self.inner.df
+        m = df.aircraft_k == key(sel["aircraft"])
+        if sel.get("wo"):
+            m &= df.wo_k == key(sel["wo"])
+        return df[m]
+
+    def field_values(self, sel, field):
+        self.okunan.append(field)
+        return sorted(set(self._sec(sel)[field].astype(str)))
+
+    def aircraft_events(self, ac, start, end, **hint):
+        self.secimler.append({k: v for k, v in hint.items() if k in ("pn", "pn_group", "description")})
+        df = self.inner.aircraft_events(ac, start, end)
+        if isinstance(hint.get("pn"), list):
+            df = df[df.pn.isin(hint["pn"])]
+        if isinstance(hint.get("description"), list):
+            df = df[df.description.isin(hint["description"])]
+        return df
+
+
+def _filtre_verisi(tmp_path):
+    from tests.sample_data import COLS, R
+    rows = [R("01.06.2026", "AC REMOVE", "8100-1", "M1", "", "PUMP HYD", "", "TC-JHM", "LH", wo="W50"),
+            R("01.06.2026", "AC REMOVE", "QQ-777", "K1", "", "HYDRAULIC PUMP ASSY", "", "TC-JHM", "AFT", wo="W51"),
+            R("01.06.2026", "AC REMOVE", "LMP-1", "Z1", "", "READING LIGHT", "", "TC-JHM", "ROW 3", wo="W51"),
+            R("02.06.2026", "AC INSTALL", "8100-2", "M9", "", "PUMP HYD", "", "TC-JHM", "CTR", wo="W50"),
+            R("02.06.2026", "AC INSTALL", "AB-12", "N9", "", "PUMP ASSY, HYDRAULIC", "", "TC-JHM", "FWD CARGO", wo="W51")]
+    p = tmp_path / "h.xlsx"
+    pd.DataFrame(rows, columns=COLS).to_excel(p, index=False)
+    return p
+
+
+def test_benzer_arama_once_pn_filtresi(tmp_path):
+    src = _FiltreliKaynak(ExcelSource(_filtre_verisi(tmp_path)))
+    r = FAEngine(src, load_config()).trace("8100-2", "M9")
+    assert r.status == "ATANABILIR" and r.final["sn"] == "M1"
+    assert src.okunan == ["pn"]                                    # aciklamaya gerek kalmadi
+    assert {"pn": ["8100-1", "8100-2"]} in src.secimler           # sadece benzer PN'ler secildi
+    assert any("PN filtresinden 2 PN okundu" in n for n in r.loose_notes)
+
+
+def test_benzer_arama_pn_yoksa_aciklama_filtresi(tmp_path):
+    src = _FiltreliKaynak(ExcelSource(_filtre_verisi(tmp_path)))
+    r = FAEngine(src, load_config()).trace("AB-12", "N9")
+    assert r.status == "ATANABILIR" and r.final["sn"] == "K1", r.loose_notes
+    assert src.okunan == ["pn", "description"]
+    assert {"pn": ["AB-12"]} in src.secimler                        # kendi PN'i: baska SN'i sokulmemis
+    assert sorted(src.secimler[-1]["description"]) == ["HYDRAULIC PUMP ASSY", "PUMP ASSY, HYDRAULIC"]
+    assert any("uygun aday çıkmadı" in n for n in r.loose_notes)
+
+
+def test_toplu_once_on_inceleme_sonra_detayli(tmp_path):
+    from openpyxl import load_workbook
+    from tets.fa.runner import run_batch
+    h = _filtre_verisi(tmp_path)
+    lst = tmp_path / "l.xlsx"
+    pd.DataFrame({"FA No": ["F1", "F2"], "PN": ["8100-2", "AB-12"], "SN": ["M9", "N9"]}).to_excel(lst, index=False)
+    cfg = {**load_config(), "cikti_klasoru": str(tmp_path / "out")}
+    on = []
+    results, final = run_batch(_FiltreliKaynak(ExcelSource(h)), cfg, lst,
+                               on_preliminary=lambda p, n: on.append((p, n, pd.read_excel(p)["Kod"].tolist())))
+    assert on and on[0][1] == 2 and on[0][2] == ["FA_SIL", "FA_SIL"]        # ilk turda benzer arama yok
+    assert on[0][0].name == "FA_Toplu_l_On_Inceleme.xlsx" and final.name == "FA_Toplu_l_Detayli.xlsx"
+    assert [r.status for r in results] == ["ATANABILIR", "ATANABILIR"]
+    assert "Benzer Arama" in load_workbook(final).sheetnames

@@ -385,7 +385,8 @@ class App(tk.Tk):
             from .fa.runner import run_batch
             src = self._ensure_source(w, snap)
             prog = lambda n, t, name: self.ui_q.put(("status", f"Toplu sorgu {n}/{t}: {name}"))
-            results, rpt = run_batch(src, self.cfg, path, self._log, prog)
+            pre = lambda p, n: self.ui_q.put(("prelim", (p, n)))
+            results, rpt = run_batch(src, self.cfg, path, self._log, prog, on_preliminary=pre)
             self.ui_q.put(("batch", (results, rpt)))
         self.worker.submit(job)
 
@@ -493,6 +494,11 @@ class App(tk.Tk):
                         self.status.set(f"{res.status_text}  |  rapor: {Path(path).name}")
                     else:
                         self.status.set(res.status_text)
+                elif kind == "prelim":
+                    pth, n = data
+                    self.last_report = pth
+                    self.status.set(f"Ön inceleme hazır ({Path(pth).name}); bulunamayan {n} FA için benzer arama sürüyor...")
+                    open_path(pth)
                 elif kind == "batch":
                     results, self.last_report = data
                     self.out.delete("1.0", "end")

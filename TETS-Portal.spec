@@ -8,6 +8,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 datas = [
     ("tets/sources/qlik_engine.js", "tets/sources"),
     ("tets/sources/qlik_screen.js", "tets/sources"),
+    ("tets/sources/qlik_listbox.js", "tets/sources"),
     ("anlasma_arama/kategoriler.json", "anlasma_arama"),
     ("anlasma_arama/es_anlamlilar.json", "anlasma_arama"),
     ("config.ornek.yaml", "."),

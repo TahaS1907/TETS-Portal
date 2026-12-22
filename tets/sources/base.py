@@ -34,6 +34,12 @@ class DataSource(ABC):
         """FA numarasindan PN/SN/GRB bulur (FA listesi varsa)."""
         return None
 
+    def field_values(self, selections: dict, field: str) -> list[str] | None:
+        """Secimler uygulandiginda bir alanin (pn / description) olasi degerleri.
+        Canli portalda filtre (liste kutusu) kaydirilarak okunur. None: desteklenmiyor / okunamadi
+        (motor bu durumda secimin tum tablosunu okur)."""
+        return None
+
     def close(self) -> None:
         pass
 
