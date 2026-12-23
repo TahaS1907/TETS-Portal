@@ -141,9 +141,43 @@ class FAResult:
 class FAEngine:
     def __init__(self, source: DataSource, cfg: dict | None = None, log=None):
         self.src = source
-        self.c = (cfg or load_config())["fa"]
+        self.cfg_all = cfg or load_config()
+        self.c = self.cfg_all["fa"]
         self.log = log or (lambda m: None)
         self._engine_re = re.compile(self.c["motor_aciklama_regex"])
+        self.eo = None            # EO Arama tablosu (EoKatalog); ilk kullanimda yuklenir
+        self._eo_tried = False
+
+    # ------------------------------------------------------------------ EO tablosu
+    def _eo_kat(self):
+        if self.eo is None and not self._eo_tried:
+            self._eo_tried = True
+            if self.c.get("eo_kullan", True):
+                try:
+                    from ..eo_arama import EoKatalog, default_db_path
+                    path = default_db_path(self.cfg_all)
+                    if path.exists():
+                        self.eo = EoKatalog(path)
+                        if len(self.eo):
+                            self.log(f"EO tablosu kullaniliyor ({len(self.eo)} EO)")
+                except Exception as e:  # noqa: BLE001
+                    self.log(f"EO tablosu okunamadi: {e}")
+        return self.eo if self.eo is not None and len(self.eo) else None
+
+    def eo_info(self, i: dict) -> dict | None:
+        """Takilan parcanin task card'i bir EO ise ve PN'i o EO'da 'takilan' olarak geciyorsa,
+        AYNI SATIRDAKI sokulen PN'ler. Doner: {'eo', 'expected': [PN], 'keys': set, 'added': bool} | None"""
+        kat = self._eo_kat()
+        if kat is None or not key(i.get("task_card", "")):
+            return None
+        e = kat.get(i["task_card"])
+        if e is None:
+            return None
+        rows = [r for r in e.rows if key(r.takilan) == i["pn_k"]]
+        if not rows:
+            return None
+        exp = list(dict.fromkeys(r.sokulen for r in rows if key(r.sokulen)))
+        return {"eo": e.eo, "expected": exp, "keys": {key(x) for x in exp}, "added": not exp}
 
     # ------------------------------------------------------------------ yardimcilar
     def is_engine(self, e: dict) -> bool:
@@ -228,8 +262,13 @@ class FAEngine:
     # ------------------------------------------------------------------ eslesme skoru
     def score(self, i: dict, r: dict, engine: bool, win_days: int) -> Candidate | None:
         reasons, flags = [], set()
-        # 1) kimlik: PN / motor PN koku / PN grubu / dash farki / aciklama
-        if i["pn_k"] == r["pn_k"]:
+        eo = self.eo_info(i)
+        # 1) kimlik: EO tablosu / PN / motor PN koku / PN grubu / dash farki / aciklama
+        if eo and r["pn_k"] in eo["keys"]:
+            id_pts = 40
+            reasons.append(f"{eo['eo']} tablosuna göre {i['pn']} takılınca {r['pn']} sökülür")
+            flags.add(2)
+        elif i["pn_k"] == r["pn_k"]:
             id_pts = 35
             reasons.append("aynı PN")
         elif engine and (pn_base(i["pn"]) == pn_base(r["pn"]) or pn_prefix_ratio(i["pn"], r["pn"]) >= 0.6):
@@ -302,7 +341,11 @@ class FAEngine:
             rem_t, ins_t = AC_REMOVE, AC_INSTALL
             # Insan gibi: once "ucak + ayni PN", bulamazsa "ucak + PN grubu", en son sadece ucak filtrelenir.
             res = None
-            for hint in self.src.query_levels(inst, genis=getattr(self, "genis_benzer", False)):
+            levels = self.src.query_levels(inst, genis=getattr(self, "genis_benzer", False))
+            eo = self.eo_info(inst)
+            if eo and eo["expected"]:            # once EO tablosundaki karsilik PN'ler secilir
+                levels = [{"pn": eo["expected"]}] + list(levels)
+            for hint in levels:
                 evs = self.src.aircraft_events(inst["aircraft"], d - win, d + win, **hint)
                 res = self._match(inst, used, evs, rem_t, ins_t, engine, win_days, set(flags))
                 if res[0] is not None:
@@ -435,6 +478,14 @@ class FAEngine:
         def fetch(**extra):
             return self.src.aircraft_events(inst["aircraft"], d - win, d + win, **hint, **extra)
 
+        eo = self.eo_info(inst)
+        if eo and eo["expected"]:          # EO tablosundaki karsilik PN'ler dogrudan secilir
+            best = self._pick(inst, used, lvl, fetch(pn=eo["expected"]), AC_REMOVE, win_days)
+            self._note(f"{lvl_txt}: {eo['eo']} tablosuna göre beklenen sökülen PN: {', '.join(eo['expected'])} -> "
+                       + ("aday var" if best else "sökümü yok"))
+            if best is not None:
+                return best
+
         # Canli portalda: once filtre (liste kutusu) okunur, sadece benzer PN / aciklamalar secilip tablo okunur
         base = {"aircraft": inst["aircraft"], **hint}
         pns = self.src.field_values(base, "pn")
@@ -483,7 +534,11 @@ class FAEngine:
             if lvl == "wo_tc" and key(r.get("task_card", "")) != key(inst.get("task_card", "")):
                 continue
             reasons, ident = [], 0.0
-            if r["pn_k"] == inst["pn_k"]:
+            eo = self.eo_info(inst)
+            if eo and r["pn_k"] in eo["keys"]:
+                ident = 1.0
+                reasons.append(f"{eo['eo']} tablosundaki karşılığı")
+            elif r["pn_k"] == inst["pn_k"]:
                 ident = 1.0
                 reasons.append("aynı PN")
             elif pn_base(r["pn"]) == pn_base(inst["pn"]):
@@ -667,6 +722,17 @@ class FAEngine:
             step = Step(n, inst, None, scenarios={1} | flags)
             res.steps.append(step)
             res.scenarios |= step.scenarios
+            eo = self.eo_info(inst) if best is None else None
+            if eo and eo["added"]:
+                step.scenarios.add(2)
+                res.scenarios.add(2)
+                res.status, res.final = "FA_SIL", inst
+                step.note = f"{eo['eo']} ile eklenen parça: EO tablosunda karşılığında sökülen PN yok"
+                res.message = (f"{part_label(inst)} {inst['date']:%d.%m.%Y} tarihinde {where(inst)} {eo['eo']} "
+                               "kapsamında EKLENMİŞ (EO tablosunda karşılığında sökülen PN yok): yerine sökülen "
+                               "parça beklenmez, FA silinmeli.")
+                res.confidence = min([85.0] + scores)
+                return res
             if best is None:
                 step.alternatives = cands[:5]
                 step.scenarios.add(2)

@@ -385,3 +385,46 @@ def test_toplu_once_on_inceleme_sonra_detayli(tmp_path):
     assert on[0][0].name == "FA_Toplu_l_On_Inceleme.xlsx" and final.name == "FA_Toplu_l_Detayli.xlsx"
     assert [r.status for r in results] == ["ATANABILIR", "ATANABILIR"]
     assert "Benzer Arama" in load_workbook(final).sheetnames
+
+
+def _eo_verisi(tmp_path):
+    """EO ile PN'i tamamen degisen parca, EO ile eklenen parca ve EO'da satiri olmayan parca."""
+    from tests.sample_data import COLS, R
+    from tets.eo_arama import EoKatalog
+    rows = [R("01.08.2026", "AC REMOVE", "OLD-11", "O1", "", "CONTROL UNIT", "", "TC-JEO", "E/E BAY", wo="W70",
+              tc="EO-B737-36-0001"),
+            R("01.08.2026", "AC REMOVE", "XYZ-9", "Q1", "", "BRACKET", "", "TC-JEO", "E/E BAY", wo="W70",
+              tc="EO-B737-36-0001"),
+            R("01.08.2026", "AC INSTALL", "NEW-77", "N1", "", "MODULE ASSY", "", "TC-JEO", "E/E BAY", wo="W70",
+              tc="EO-B737-36-0001"),
+            R("01.08.2026", "AC INSTALL", "ADD-5", "A1", "", "SENSOR KIT", "", "TC-JEO", "FWD", wo="W70",
+              tc="EO-B737-36-0001")]
+    p = tmp_path / "h.xlsx"
+    pd.DataFrame(rows, columns=COLS).to_excel(p, index=False)
+    kat = EoKatalog(tmp_path / "eo.db")
+    kat.import_frame(pd.DataFrame({"EO": ["EO-B737-36-0001", None, None],
+                                   "Takılan PN": ["NEW-77", "ADD-5", "OTHER-1"],
+                                   "Sökülen PN": ["OLD-11", None, "XYZ-9"]}),
+                     {"eo": "EO", "takilan": "Takılan PN", "sokulen": "Sökülen PN"})
+    return p, kat
+
+
+def test_eo_tablosu_karsilik_pn(tmp_path):
+    p, kat = _eo_verisi(tmp_path)
+    eng = FAEngine(ExcelSource(p), load_config())
+    eng.eo = None
+    eng._eo_tried = True                                         # EO tablosu yok: PN/aciklama benzemiyor
+    assert eng.trace("NEW-77", "N1").status in ("FA_SIL", "ATANABILIR")
+    eng = FAEngine(ExcelSource(p), load_config())
+    eng.eo = kat
+    r = eng.trace("NEW-77", "N1")
+    assert r.status == "FA_ATA" and r.final["sn"] == "O1"         # sadece karsisindaki PN (XYZ-9 degil)
+    assert "EO-B737-36-0001 tablosuna göre NEW-77 takılınca OLD-11 sökülür" in r.text()
+
+
+def test_eo_ile_eklenen_parca(tmp_path):
+    p, kat = _eo_verisi(tmp_path)
+    eng = FAEngine(ExcelSource(p), load_config())
+    eng.eo = kat
+    r = eng.trace("ADD-5", "A1")
+    assert r.status == "FA_SIL" and "EKLENMİŞ" in r.message and r.suggestion is None

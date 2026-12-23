@@ -55,6 +55,7 @@ DEFAULTS: dict = {
                              "position", "nha_pn", "nha_sn", "wo"],
         "benzer_wo_pencere_gun": 30,  # benzer arama (ayni WO / task card) icin +/- gun
         "tekli_excel_rapor": False,  # tekli FA sorgusunda Excel rapor yazilsin mi (toplu sorguda hep yazilir)       # PN/grup tutmazsa aciklama benzerligi en az bu olmali
+        "eo_kullan": True,   # EO Arama tablosu: task card = EO ise takilan PN'in karsisindaki sokulen PN aranir
         "motor_pn_onekleri": ["CFM", "LEAP", "V25", "PW", "GE90", "GENX", "TRENT", "CF6", "CF34", "PW1"],
         "motor_aciklama_regex": r"^(ENGINE|ENG|MOTOR|POWER ?PLANT)\b(?!.*\b(VALVE|SENSOR|PUMP|MOUNT|COWL|BRACKET|HOSE|DUCT|FILTER|SWITCH|HARNESS|SEAL|STARTER|GENERATOR|CONTROL|PROBE)\b)",
     },
