@@ -14,9 +14,10 @@ import tkinter as tk
 from .pn_arama import FIELDS, LABELS, LIMIT, default_db_path
 
 NONE = "(yok)"
-COLS = (("pn", "PN", 140), ("desc", "PN Desc", 250), ("category", "PN Category", 110),
-        ("subcat", "Sub Category", 110), ("clp", "CLP", 70), ("pool", "Pool", 55), ("muh", "Mühendislik", 110),
-        ("muh_mail", "Mühendislik Mail", 160), ("inter", "Interchangeable PN's", 170))
+COLS = (("pn", "PN", 130), ("desc", "PN Desc", 220), ("category", "PN Category", 100),
+        ("subcat", "Sub Category", 100), ("clp", "CLP", 65), ("pool", "Pool", 50), ("vendor", "Vendor", 120),
+        ("muh", "Mühendislik", 100), ("muh_mail", "Mühendislik Mail", 150), ("notes", "Notes", 160),
+        ("inter", "Interchangeable PN's", 160))
 
 
 class PnAramaTab(ttk.Frame):
@@ -69,17 +70,21 @@ class PnAramaTab(ttk.Frame):
             self.tree.column(c, width=w, anchor="e" if c == "clp" else "w", stretch=c in ("desc", "inter"))
         self.tree.tag_configure("pool", foreground="#1a6b1a")
         sb = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=sb.set)
-        self.tree.pack(side="left", fill="both", expand=True)
+        hb = ttk.Scrollbar(frame, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=sb.set, xscrollcommand=hb.set)
+        hb.pack(side="bottom", fill="x")
         sb.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._show_detail())
         self.tree.bind("<Control-c>", lambda _e: self._copy())
         pane.add(frame, weight=4)
 
         det = ttk.LabelFrame(pane, text="Seçili parça", padding=6)
         self.detail = tk.StringVar(value="")
-        ttk.Label(det, textvariable=self.detail, justify="left", font=("Segoe UI", 10)).pack(side="left", anchor="n",
-                                                                                           fill="x", expand=True)
+        self.detail2 = tk.StringVar(value="")
+        for var, wrap in ((self.detail, 420), (self.detail2, 380)):   # bilgiler iki sutunda
+            ttk.Label(det, textvariable=var, justify="left", font=("Segoe UI", 10), wraplength=wrap).pack(
+                side="left", anchor="n", padx=(0, 16))
         right = ttk.Frame(det)
         right.pack(side="right", fill="y")
         ttk.Label(right, text="Interchangeable PN's (çift tıkla → ara)").pack(anchor="w")
@@ -234,8 +239,8 @@ class PnAramaTab(ttk.Frame):
         for i, p in enumerate(res):
             inter = self.kat.interchangeables(p)
             self.tree.insert("", "end", iid=str(i), tags=("pool",) if p.in_pool else (),
-                             values=(p.pn, p.desc, p.category, p.subcat, p.clp, p.pool, p.muh, p.muh_mail,
-                                     ", ".join(inter[:6]) + (f" (+{len(inter) - 6})" if len(inter) > 6 else "")))
+                             values=[(", ".join(inter[:6]) + (f" (+{len(inter) - 6})" if len(inter) > 6 else ""))
+                                     if c == "inter" else getattr(p, c) for c, _t, _w in COLS])
         self.note.set(note)
         if res:
             self.tree.selection_set("0")
@@ -256,8 +261,11 @@ class PnAramaTab(ttk.Frame):
         self.copy_mail_btn.configure(state="normal" if mail else "disabled")
         if not p:
             self.detail.set("")
+            self.detail2.set("")
             return
-        self.detail.set("\n".join(f"{LABELS[f]}: {getattr(p, f) or '-'}" for f in FIELDS if f != "inter"))
+        line = lambda f: f"{LABELS[f]}: {getattr(p, f) or '-'}"
+        self.detail.set("\n".join(line(f) for f in ("pn", "desc", "category", "subcat", "clp", "pool")))
+        self.detail2.set("\n".join(line(f) for f in ("vendor", "muh", "muh_mail", "notes")))
         for x in self.kat.interchangeables(p):
             known = self.kat.get(x)
             self.inter_list.insert("end", x + ("" if known else "   (listede yok)"))

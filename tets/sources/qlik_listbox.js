@@ -79,20 +79,27 @@
     if (p.length > 3 && p[3] === 0) return null;
     return p;
   };
-  const state = (e) => {
-    const els = [e, ...e.querySelectorAll("*")].slice(0, 8);
+  // Qlik: beyaz = olasi (secimde gecen), yesil = secili, acik/koyu gri = disarida kalan (alternatif/haric)
+  const state = (e, pop) => {
+    const ups = [];
+    for (let x = e.parentElement, k = 0; x && k < 3 && x !== pop; x = x.parentElement, k++) ups.push(x);
+    const els = [e, ...[...e.querySelectorAll("*")].slice(0, 6), ...ups];
     const cls = els.map((x) => (x.className && (x.className.baseVal ?? x.className)) || "").join(" ")
-      + " " + (e.getAttribute("aria-selected") === "true" ? "selected" : "");
+      + " " + (e.getAttribute("aria-selected") === "true" ? "isselected" : "");
     if (/excluded|alternative|deselected|state-?[xa]\b/i.test(cls)) return "X";
-    if (/(^|[^a-z])selected|state-?s\b/i.test(cls)) return "S";
-    for (const x of [e, e.firstElementChild, e.parentElement]) {
-      if (!x) continue;
+    if (/serverselected|serverlocked|isselected|state-?s\b|(^|\s)selected/i.test(cls)) return "S";
+    let best = null;                     // en belirgin (beyazdan en uzak) zemin rengi karar verir
+    for (const x of els) {
       const c = rgb(getComputedStyle(x).backgroundColor);
       if (!c) continue;
       const [r, g, b] = c;
-      if (g > r + 40 && g > b + 20) return "S";
-      if (Math.abs(r - g) < 12 && Math.abs(g - b) < 12) return r < 235 ? "X" : "O";
+      const kind = g > r + 40 && g > b + 20 ? "S" : Math.abs(r - g) < 14 && Math.abs(g - b) < 14 ? (r < 232 ? "X" : "O") : null;
+      if (!kind) continue;
+      const dist = 765 - (r + g + b);
+      if (!best || dist > best.dist) best = { kind, dist };
     }
+    if (best) return best.kind;
+    if (/serveroptional|optional|possible/i.test(cls)) return "O";
     return "?";
   };
 
@@ -127,7 +134,7 @@
     const ib = p.input.getBoundingClientRect().bottom;
     const r = p.pop.getBoundingClientRect();
     return {
-      items: rows(p.pop, p.input).map((e) => ({ t: clean(txt(e)), s: state(e) })),
+      items: rows(p.pop, p.input).map((e) => ({ t: clean(txt(e)), s: state(e, p.pop) })),
       list: { x: r.left, y: ib, w: r.width, h: Math.max(10, r.bottom - ib) },
     };
   }

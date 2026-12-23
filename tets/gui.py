@@ -104,6 +104,8 @@ class App(tk.Tk):
         nb.add(PmpTab(nb, self.cfg, self.status, open_path), text="  PMP PROD  ")
         from .pn_arama_tab import PnAramaTab
         nb.add(PnAramaTab(nb, self.cfg, self.status, open_path), text="  PN Arama  ")
+        from .eo_arama_tab import EoAramaTab
+        nb.add(EoAramaTab(nb, self.cfg, self.status, open_path), text="  EO Arama  ")
         self._settings_tab(nb)
         bar = ttk.Frame(self)
         bar.pack(fill="x", padx=10, pady=(0, 8))

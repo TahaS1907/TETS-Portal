@@ -12,7 +12,7 @@ ILK KULLANIM
   2) FA Takip / Envanter sekmelerinde ilk seferde ilgili Qlik sayfasini acmaniz istenebilir;
      program sayfayi hatirlar.
   3) Sozlesme Arama ve PMP PROD sekmelerinde klasor/dosya secimi bir kez yapilir, hatirlanir.
-  4) PN Arama sekmesinde "Veri yukle / guncelle (Excel)..." ile PN listesi bir kez yuklenir;
+  4) PN Arama ve EO Arama sekmelerinde "Veri yukle / guncelle (Excel)..." ile liste bir kez yuklenir;
      veriler bilgisayarda saklanir. Sonra kutuya yazdikca sonuclar gelir.
 
 KISISEL DOSYALARINIZ (herkesinki ayri tutulur)

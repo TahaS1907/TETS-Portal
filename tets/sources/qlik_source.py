@@ -464,6 +464,10 @@ class QlikSession:
                         values.setdefault(it["t"], it["s"])
                 if len(values) >= max_items:
                     break
+                # Qlik beyaz (olasi) degerleri uste dizer: gorunen sayfanin tamami gri ise gerisi de gridir
+                if (rd["items"] and all(it["s"] == "X" for it in rd["items"])
+                        and self.cfg.get("filtre_gride_dur", True)):
+                    break
                 sc = ev("scroll")
                 if not sc.get("natural"):
                     lb = rd["list"]
@@ -490,11 +494,10 @@ class QlikSession:
             page.keyboard.press("Escape")
             page.wait_for_timeout(200)
         counts = {s: sum(1 for v in values.values() if v == s) for s in "SOX?"}
-        possible = [t for t, s in values.items() if s in "SO?"]
-        if values and not possible:
-            # hepsi gri gorunduyse durum yanlis anlasilmistir: hepsini al
-            self.log("  UYARI: filtre satirlarinin durumu anlasilamadi, tum degerler aliniyor")
-            possible = list(values)
+        # Sadece BEYAZ (olasi) ve yesil (secili) degerler; koyu/gri (secim disinda kalan) degerlere bakilmaz
+        possible = [t for t, s in values.items() if s in "SO"]
+        if values and counts["?"] == len(values):
+            raise QlikError("filtre satirlarinin rengi (beyaz/gri) anlasilamadi")
         self.log(f"  filtre '{names[0]}': {len(values)} deger okundu (secili {counts['S']}, olasi {counts['O']}, "
                  f"disarida {counts['X']}, belirsiz {counts['?']}) -> {len(possible)} deger kullanilacak")
         return possible

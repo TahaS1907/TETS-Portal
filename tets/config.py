@@ -139,6 +139,9 @@ DEFAULTS: dict = {
         "ocr": "auto",       # taranmis PDF icin OCR: auto | never | always (Tesseract kuruluysa)
     },
     # PN Arama sekmesi: Excel'den yuklenen PN katalogu burada saklanir
+    "eo_arama": {
+        "veritabani": "",    # bos: %LOCALAPPDATA%\\TETS-Portal\\eo_arama.db; ortak klasor verilirse herkes ayni veriyi gorur
+    },
     "pn_arama": {
         "veritabani": "",    # bos: %LOCALAPPDATA%\\TETS-Portal\\pn_arama.db; ortak klasor verilirse herkes ayni veriyi gorur
     },

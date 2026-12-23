@@ -38,7 +38,7 @@ def kat(tmp_path, katalog_dosyasi):
     cols = guess_columns(df.columns)
     assert cols == {"pn": "PN", "desc": "PN Desc", "category": "PN Category", "subcat": "PN Sub Category",
                     "clp": "CLP", "pool": "Pool", "muh": "Mühendislik", "muh_mail": "Mühendislik Mail Adı",
-                    "inter": "Interchangeable PN's"}
+                    "inter": "Interchangeable PN's", "vendor": None, "notes": None}
     k = PnKatalog(tmp_path / "db" / "pn_arama.db")
     st = k.import_frame(df, cols, source=str(katalog_dosyasi))
     assert st == {"okunan": 3, "yeni": 3, "guncellenen": 0, "atlanan": 1}
@@ -127,3 +127,16 @@ def test_eski_veritabani_yukseltilir(tmp_path):
     assert k.get("A-1").pool == "POOL" and k.get("A-1").muh == ""
     k.import_frame(pd.DataFrame({"PN": ["A-1"], "Mühendislik": ["Motor"]}), {"pn": "PN", "muh": "Mühendislik"})
     assert k.get("A-1").muh == "Motor" and k.get("A-1").desc == "VALVE"
+
+
+def test_vendor_ve_notes(tmp_path):
+    df = pd.DataFrame({"PN": ["V-1"], "Description": ["SEAL"], "Vendor": ["ACME AERO"],
+                       "Notes": ["Sadece TC-JHM'de kullanılır"]})
+    cols = guess_columns(df.columns)
+    assert cols["vendor"] == "Vendor" and cols["notes"] == "Notes"
+    k = PnKatalog(tmp_path / "v.db")
+    k.import_frame(df, cols)
+    p = k.get("V-1")
+    assert p.vendor == "ACME AERO" and p.notes.startswith("Sadece")
+    assert [x.pn for x in k.search("acme")[0]] == ["V-1"]               # vendor ile de bulunur
+    assert k.to_frame([p]).loc[0, "Vendor"] == "ACME AERO"

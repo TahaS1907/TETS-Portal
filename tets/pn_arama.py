@@ -28,9 +28,9 @@ import pandas as pd
 from .normalize import clean, key
 from .pmp import hkey, read_csv
 
-FIELDS = ("pn", "desc", "category", "subcat", "clp", "pool", "muh", "muh_mail", "inter")
+FIELDS = ("pn", "desc", "category", "subcat", "clp", "pool", "vendor", "muh", "muh_mail", "notes", "inter")
 LABELS = {"pn": "PN", "desc": "PN Description", "category": "PN Category", "subcat": "Sub Category",
-          "clp": "CLP", "pool": "Pool", "muh": "Mühendislik", "muh_mail": "Mühendislik Mail",
+          "clp": "CLP", "pool": "Pool", "vendor": "Vendor", "muh": "Mühendislik", "notes": "Notes", "muh_mail": "Mühendislik Mail",
           "inter": "Interchangeable PN's"}
 DB_COLS = ("pnk",) + FIELDS              # veritabanindaki sira (inter: satir satir PN listesi)
 
@@ -51,6 +51,10 @@ ALIASES = {
                  ["MAIL"]),
     "muh": (["MUHENDISLIK", "MUHENDIS", "MUHENDISLIKBIRIMI", "ENGINEERING", "ENGINEER", "ENGINEERINGGROUP"],
             ["MUHENDIS", "ENGINEER"]),
+    "vendor": (["VENDOR", "VENDORNAME", "VENDORS", "SUPPLIER", "SUPPLIERNAME", "TEDARIKCI", "SATICI",
+                "REPAIRVENDOR", "VENDORCODE"], ["VENDOR", "SUPPLIER", "TEDARIK"]),
+    "notes": (["NOTES", "NOTE", "NOT", "NOTLAR", "REMARK", "REMARKS", "COMMENT", "COMMENTS", "YORUM"],
+              ["NOTE", "REMARK", "COMMENT", "NOTLAR"]),
     "desc": (["PNDESC", "PNDESCRIPTION", "DESCRIPTION", "DESC", "PARTDESCRIPTION", "PARTDESC", "ACIKLAMA",
               "TANIM", "NOMENCLATURE", "KEYWORD"], ["DESC", "ACIKLAMA", "NOMENCLATURE"]),
 }
@@ -156,8 +160,10 @@ class Part:
     subcat: str = ""
     clp: str = ""
     pool: str = ""
+    vendor: str = ""
     muh: str = ""
     muh_mail: str = ""
+    notes: str = ""
     inter: list[str] = field(default_factory=list)
     pnk: str = ""
     text: str = ""            # aciklama + kategori + alt kategori + muhendislik (arama icin, Turkce harfsiz buyuk harf)
@@ -170,7 +176,8 @@ class Part:
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS parts (pnk TEXT PRIMARY KEY, pn TEXT, desc TEXT, category TEXT, subcat TEXT,
-                                  clp TEXT, pool TEXT, inter TEXT, updated TEXT, muh TEXT, muh_mail TEXT);
+                                  clp TEXT, pool TEXT, inter TEXT, updated TEXT, muh TEXT, muh_mail TEXT,
+                                  vendor TEXT, notes TEXT);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 """
 
@@ -224,7 +231,8 @@ class PnKatalog:
         inter = [x for x in (row.get("inter") or "").split("\n") if x]
         vals = {f: row.get(f) or "" for f in FIELDS if f != "inter"}
         return Part(**vals, inter=inter, pnk=row.get("pnk") or key(vals["pn"]),
-                    text=" ".join(clean(vals[f]) for f in ("desc", "category", "subcat", "muh") if vals[f]),
+                    text=" ".join(clean(vals[f]) for f in ("desc", "category", "subcat", "muh", "vendor", "notes")
+                                  if vals[f]),
                     inter_keys=tuple(key(x) for x in inter))
 
     def __len__(self):
